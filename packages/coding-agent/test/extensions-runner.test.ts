@@ -35,6 +35,7 @@ import type {
 	ExtensionContextActions,
 	ExtensionCustomFactory,
 	ExtensionCustomOptions,
+	ExtensionAgentInvocationResult,
 	ExtensionError,
 	ExtensionMode,
 	ExtensionUIContext,
@@ -110,6 +111,9 @@ const contextActions = (overrides: Partial<ExtensionContextActions> = {}): Exten
 	getSystemPrompt: () => [],
 	getSkills: () => [],
 	setSkillHidden: async () => {},
+	invokeAgent: async () => {
+		throw new Error("unused");
+	},
 	...overrides,
 });
 
@@ -382,6 +386,47 @@ describe("ExtensionRunner", () => {
 		expect(rec).toEqual(["initialized"]);
 	});
 
+	it("exposes invokeAgent on base and command contexts with the same runtime action", async () => {
+		const { runner } = await setup();
+		const request = {
+			agent: "task",
+			task: "Inspect the failure",
+			name: "FailureInspector",
+			context: "Preserve the exact contract",
+			outputSchema: { type: "object", properties: { cause: { type: "string" } } },
+			schemaMode: "strict" as const,
+		};
+		const completed: ExtensionAgentInvocationResult = {
+			id: "agent-success",
+			agent: "task",
+			output: "Inspection complete",
+			status: "completed",
+			structuredOutput: {
+				source: "caller",
+				mode: "strict",
+				status: "valid",
+				data: { cause: "none" },
+			},
+			outputPath: "/tmp/agent-success.txt",
+			patchPath: "/tmp/agent-success.patch",
+		};
+		const failed: ExtensionAgentInvocationResult = {
+			id: "agent-failure",
+			agent: "task",
+			output: "Inspection failed after partial output",
+			status: "failed",
+			error: "model unavailable",
+		};
+		const invokeAgent = vi.fn().mockResolvedValueOnce(completed).mockResolvedValueOnce(failed);
+		init(runner, { context: { invokeAgent } });
+
+		const context = runner.createContext();
+		await expect(context.invokeAgent(request)).resolves.toEqual(completed);
+		await expect(runner.createCommandContext().invokeAgent(request)).resolves.toEqual(failed);
+		expect(invokeAgent).toHaveBeenNthCalledWith(1, request);
+		expect(invokeAgent).toHaveBeenNthCalledWith(2, request);
+	});
+
 	describe("shortcut conflicts", () => {
 		const shortcut = (key: string) =>
 			ext(`pi.registerShortcut(${JSON.stringify(key)}, { description: "test", handler: async () => {} });`);
@@ -427,6 +472,36 @@ describe("ExtensionRunner", () => {
 			expect(runner.getMessageRenderer("type-b")).toBeDefined();
 			expect(runner.getMessageRenderer("not-exists")).toBeUndefined();
 			expect(runner.getAssistantThinkingRenderers()).toHaveLength(2);
+		});
+
+		it("forwards named forced-tool directives through the extension API", async () => {
+			const extCode = `
+				export default function(pi) {
+					pi.registerCommand("force-test", {
+						handler: async () => pi.setForcedToolChoice("dialectic"),
+					});
+				}
+			`;
+			fs.writeFileSync(path.join(extensionsDir, "force-test.ts"), extCode);
+			const result = await loadTestExtensions();
+			const runner = new ExtensionRunner(
+				result.extensions,
+				result.runtime,
+				tempDir.path(),
+				sessionManager,
+				modelRegistry,
+			);
+			const forcedTools: string[] = [];
+			init(runner, {
+				actions: {
+					setForcedToolChoice: toolName => forcedTools.push(toolName),
+					getActiveTools: () => ["dialectic"],
+				},
+			});
+
+			await runner.getCommand("force-test")?.handler("", runner.createCommandContext());
+
+			expect(forcedTools).toEqual(["dialectic"]);
 		});
 
 		it("prefers later-loaded explicit extensions for conflicting commands", async () => {

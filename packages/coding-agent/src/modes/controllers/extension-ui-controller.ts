@@ -378,6 +378,7 @@ export class ExtensionUiController {
 		const actions: ExtensionActions = {
 			sendMessage: this.#sendExtensionMessage,
 			sendUserMessage: this.#sendExtensionUserMessage,
+			setForcedToolChoice: toolName => this.ctx.session.setForcedToolChoice(toolName),
 			appendEntry: (customType, data) => {
 				sessionManager.appendCustomEntry(customType, data);
 			},
@@ -421,6 +422,7 @@ export class ExtensionUiController {
 			setSkillHidden: (name, hidden) => session.setSkillHidden(name, hidden),
 			runEphemeralTurn: args => session.runEphemeralTurn(args),
 			startLive: options => this.ctx.startRemoteLive(options),
+			invokeAgent: request => this.ctx.session.invokeAgent(request),
 		};
 		const commandActions: ExtensionCommandContextActions = {
 			getContextUsage: () => session.getContextUsage(),

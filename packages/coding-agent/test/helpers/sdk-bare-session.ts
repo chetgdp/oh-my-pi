@@ -46,6 +46,9 @@ export const noopContextActions = (): ExtensionContextActions => ({
 	getSystemPrompt: () => [],
 	getSkills: () => [],
 	setSkillHidden: async () => {},
+	invokeAgent: async () => {
+		throw new Error("invokeAgent is unavailable in bare test sessions");
+	},
 });
 
 /** Stands in for a mode controller's `initialize` so handlers bind and buffered events flush. */

@@ -671,6 +671,9 @@ export class ExtensionRunner {
 	#navigateTreeHandler: NavigateTreeHandler = async () => ({ cancelled: false });
 	#switchSessionHandler: SwitchSessionHandler = async () => ({ cancelled: false });
 	#reloadHandler: () => Promise<void> = async () => {};
+	#invokeAgentHandler: ExtensionContextActions["invokeAgent"] = async () => {
+		throw new Error("Agent invocation is unavailable before the extension runtime is initialized.");
+	};
 	#shutdownHandler: ShutdownHandler = () => {};
 	#resolvePlanReviewFn: NonNullable<ExtensionContextActions["resolvePlanReview"]> = () => false;
 	#getPendingPlanReviewFn: NonNullable<ExtensionContextActions["getPendingPlanReview"]> = () => undefined;
@@ -1029,6 +1032,11 @@ export class ExtensionRunner {
 		// Copy actions into the shared runtime (all extension APIs reference this)
 		this.runtime.sendMessage = actions.sendMessage;
 		this.runtime.sendUserMessage = actions.sendUserMessage;
+		this.runtime.setForcedToolChoice =
+			actions.setForcedToolChoice ??
+			(() => {
+				throw new Error("Forced tool choice is unavailable in this extension host.");
+			});
 		this.runtime.appendEntry = actions.appendEntry;
 		this.runtime.getActiveTools = actions.getActiveTools;
 		this.runtime.getAllTools = actions.getAllTools;
@@ -1071,6 +1079,7 @@ export class ExtensionRunner {
 		this.#setSkillHiddenFn = contextActions.setSkillHidden;
 		this.#runEphemeralTurnFn = contextActions.runEphemeralTurn;
 		this.#startLiveFn = contextActions.startLive;
+		this.#invokeAgentHandler = contextActions.invokeAgent;
 
 		// Command context actions (optional, only for interactive mode)
 		if (commandContextActions) {
@@ -2165,6 +2174,7 @@ export class ExtensionRunner {
 			compact: instructionsOrOptions => this.#compactFn(instructionsOrOptions),
 			getAsyncJobSnapshot: () => this.#asyncJobs?.getSnapshot() ?? null,
 			cancelAsyncJob: id => this.#asyncJobs?.cancel(id) ?? false,
+			invokeAgent: request => this.#invokeAgentHandler(request),
 			hasUI: this.hasUI(),
 			cwd: this.cwd,
 			sessionManager: this.sessionManager,

@@ -118,6 +118,7 @@ export async function initializeExtensions(session: AgentSession, options: Initi
 				});
 				return sendTask;
 			},
+			setForcedToolChoice: toolName => session.setForcedToolChoice(toolName),
 			appendEntry: (customType, data) => {
 				session.sessionManager.appendCustomEntry(customType, data);
 			},
@@ -152,6 +153,7 @@ export async function initializeExtensions(session: AgentSession, options: Initi
 			setSkillHidden: (name, hidden) => session.setSkillHidden(name, hidden),
 			runEphemeralTurn: args => session.runEphemeralTurn(args),
 			compact: instructionsOrOptions => runExtensionCompact(session, instructionsOrOptions),
+			invokeAgent: request => session.invokeAgent(request),
 		},
 		// ExtensionCommandContextActions — commands invokable via prompt("/command")
 		{
