@@ -12,6 +12,7 @@ import type { KeyId } from "../config/keybindings/key-id";
 import type { ModelSpeed } from "../config/service-tier";
 import type { KeybindingsManager } from "../config/keybindings/keybindings";
 import type { SpaceHoldHandler } from "../config/keybindings/space-hold";
+import type { RpcServeFn } from "./rpc/rpc-socket";
 import type { Settings } from "../config/settings";
 import type { AiuTotals } from "../session/aiu-billing";
 import type {
@@ -372,6 +373,8 @@ export interface InteractiveModeInitOptions {
 	startupRun?: boolean;
 	/** Host-owned work that can wait until the live composer has had time to handle input. */
 	startupBackgroundWork?: () => void;
+	/** Lazily-resolved RPC serve function; omit to skip RPC socket startup. */
+	rpcServe?: RpcServeFn;
 }
 
 export type InteractiveSelectorDialogOptions = ExtensionUIDialogOptions &

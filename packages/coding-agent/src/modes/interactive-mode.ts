@@ -304,6 +304,7 @@ import { setImageBlobWriter } from "../ui/transcript/image-links";
 import { followInlineImageLimits } from "../ui/transcript/messages/image";
 import type { SentPrompt } from "../ui/transcript/messages/user-message";
 import { imageLinksForMessage, UiHelpers } from "./utils/ui-helpers";
+import { RpcServeController } from "./rpc/rpc-serve-controller";
 
 import {
 	askTimeoutMs,
@@ -1326,6 +1327,8 @@ export class InteractiveMode implements InteractiveModeContext {
 		this.#collabGuest = guest;
 		if (!guest) this.#syncTranscriptPresenters();
 	}
+	/** Publishes an RPC socket beside the TUI when `rpc.serve` is enabled. */
+	readonly rpcServeController: RpcServeController;
 	#streamPublisher: StreamPublisher | undefined;
 	#recorder: SessionRecorder | undefined;
 	#recorderStarting = false;
@@ -1870,6 +1873,7 @@ export class InteractiveMode implements InteractiveModeContext {
 		this.hideThinkingBlock = cfgHideThinkingBlock.get(settings);
 		this.#inputController = new InputController(this);
 		this.collabController = new CollabController(this);
+		this.rpcServeController = new RpcServeController(this);
 		this.session.setPromptDropped?.(prompt => this.restoreDroppedPrompt(prompt));
 		this.#observerRegistry = new SessionObserverRegistry();
 		this.session.attachSubagentObservers(this.#observerRegistry);
@@ -2431,6 +2435,10 @@ export class InteractiveMode implements InteractiveModeContext {
 
 		// Host before extension hooks run so a `session_start` dialog is retained for the first writer to join.
 		if (options.autoStartCollab === true) this.collabController.autoStart();
+		// Registry metadata is rewritten on session change so the daemon always
+		// sees the current session id. Start failures are logged, never fatal.
+		if (options.rpcServe) await this.rpcServeController.start(options.rpcServe);
+		this.session.registerSessionChangeCallback(() => this.rpcServeController.update());
 
 		await logger.time("InteractiveMode.init:hooks", () => this.initHooksAndCustomTools());
 		const extensionRunner = this.session.extensionRunner;
@@ -6437,6 +6445,7 @@ export class InteractiveMode implements InteractiveModeContext {
 			await this.#recorder?.stop();
 			this.#recorder = undefined;
 			await this.collabController.shutdown("host exited");
+			await this.rpcServeController.stop();
 			await this.#liveCommandController.stop();
 			await this.#disposeSideRequests();
 			this.#focusController.dispose();

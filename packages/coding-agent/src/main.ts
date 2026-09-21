@@ -166,6 +166,7 @@ import { claimTerminal } from "./tools/browser/terminal-owner";
 import { cfgEvalAutoBackgroundEnabled } from "./eval/settings";
 import { cfgBashAutoBackgroundEnabled, cfgBashReapBackground } from "./exec/settings";
 import { cfgAsyncPrintWake, cfgLaunchPersist, cfgToolsApprovalMode } from "./tools/settings";
+import { cfgRpcServe } from "./modes/rpc/settings";
 import {
 	cfgAutocompleteMaxVisible,
 	cfgAutoResume,
@@ -781,6 +782,8 @@ async function runInteractiveMode(
 			});
 		}
 
+		// Keep RPC host code out of normal interactive startup (lazy, like rpc-mode).
+		const rpcServe = cfgRpcServe.get(settings) ? (await import("./modes/rpc/rpc-server")).serveRpc : undefined;
 		await logger.time("InteractiveMode.init", () =>
 			mode.init({
 				suppressWelcomeIntro: resuming || setupScenes.length > 0 || playStartupSplash,
@@ -794,6 +797,7 @@ async function runInteractiveMode(
 					foreignConfigTools.length === 0 &&
 					!(offersStartupWorktree && mode.mayAskForStartupWorktree()) &&
 					(startupGoal !== undefined || initialMessage !== undefined || initialMessages.length > 0),
+				rpcServe,
 			}),
 		);
 
