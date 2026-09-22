@@ -73,6 +73,7 @@ export type RpcCommand =
 			provider?: string;
 			modelId?: string;
 	  }
+	| { id?: string; type: "shutdown" }
 
 	// State
 	| { id?: string; type: "get_state" }
@@ -677,6 +678,7 @@ export type RpcResponse =
 	// Draft-only speech-to-text
 	| { id?: string; type: "response"; command: "dictation_start"; success: true }
 	| { id?: string; type: "response"; command: "dictation_stop"; success: true; data: { text: string } }
+	| { id?: string; type: "response"; command: "shutdown"; success: true }
 	| { id?: string; type: "response"; command: "handoff"; success: true; data: RpcHandoffResult | null }
 
 	// Messages

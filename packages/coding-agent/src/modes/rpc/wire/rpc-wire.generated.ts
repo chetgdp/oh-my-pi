@@ -2077,6 +2077,7 @@ export interface RpcWireCommands {
 	resume: { params: undefined; result: undefined };
 	new_session: { params: NewSessionParams; result: CancellationResult };
 	clear_context: { params: undefined; result: ClearContextResult };
+	shutdown: { params: undefined; result: undefined };
 	open_session: { params: OpenSessionParams; result: OpenSessionResult };
 	get_state: { params: undefined; result: SessionState };
 	set_fast_mode: { params: SetFastModeParams; result: FastModeResult };

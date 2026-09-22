@@ -8270,6 +8270,11 @@ func (c Commands) ClearContext(ctx context.Context) (ClearContextResult, error) 
 	return out, err
 }
 
+// Shutdown sends "shutdown": Request graceful shutdown of the serving process at the next settled boundary, as an extension's `pi.shutdown()` does.
+func (c Commands) Shutdown(ctx context.Context) error {
+	return c.call(ctx, "shutdown", nil, 0, nil)
+}
+
 // OpenSessionCommand holds the parameters of "open_session".
 type OpenSessionCommand struct {
 	SessionDir *string `json:"sessionDir,omitempty"`
