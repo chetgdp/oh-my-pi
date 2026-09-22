@@ -77,6 +77,7 @@ function createRuntime() {
 			session.forcedToolChoice = toolName;
 		},
 		newSession: async (_opts?: { drop?: boolean; parentSession?: string }) => true,
+		resetSessionContext: async () => ({ droppedCount: 5 }),
 		async moveSession(newCwd: string) {
 			await fakeSessionManager.moveTo(newCwd);
 		},
@@ -295,7 +296,6 @@ describe("ACP builtin slash commands", () => {
 		"/agents",
 		"/copy",
 		"/btw hi",
-		"/new",
 		"/delete",
 		"/fork",
 	])("%s is not consumed", async cmd => {
@@ -672,6 +672,18 @@ describe("ACP builtin slash commands", () => {
 			expect(setModelTemporary).not.toHaveBeenCalled();
 			expect(output[0]).toContain("Unknown model: gpt-fake-9000");
 		});
+	});
+
+	it("/new: starts a new session", async () => {
+		const { output, runtime } = createRuntime();
+		expect(await run("/new", runtime)).toEqual(CONSUMED);
+		expect(output).toContain("New session started.");
+	});
+
+	it("/clear: resets conversation context", async () => {
+		const { output, runtime } = createRuntime();
+		expect(await run("/clear", runtime)).toEqual(CONSUMED);
+		expect(output[0]).toContain("Context reset:");
 	});
 });
 
