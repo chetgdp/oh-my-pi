@@ -564,6 +564,61 @@ class ModelInfo:
 
 
 @dataclass(slots=True, frozen=True, kw_only=True)
+class RpcResolvedModel:
+    """Concrete model a role or agent resolves to right now."""
+    provider: str
+    id: str
+    name: str
+    thinking_level: ThinkingLevel | None = None
+
+
+@dataclass(slots=True, frozen=True, kw_only=True)
+class RpcModelRole:
+    id: str
+    name: str
+    """Human label (e.g. `Fast` for smol); custom roles use the id."""
+    section: Literal["chat", "kind"]
+    source: Literal["global", "project", "fallback", "active", "unset"]
+    """Where the effective value comes from: `fallback` inherits from `fallbackFrom`; `active` is the default role tracking the session model."""
+    eligible: tuple[str, ...]
+    """provider/id keys of models eligible for this role."""
+    configured: str | None = None
+    """Configured selector as stored in settings (may carry `:level`)."""
+    fallback_from: str | None = None
+    resolved: RpcResolvedModel | None = None
+    warning: str | None = None
+
+
+@dataclass(slots=True, frozen=True, kw_only=True)
+class RpcModelRolesResult:
+    storage: Literal["global", "project"]
+    roles: tuple[RpcModelRole, ...]
+
+
+@dataclass(slots=True, frozen=True, kw_only=True)
+class RpcAgentInfo:
+    name: str
+    description: str
+    source: str
+    patterns: tuple[str, ...]
+    """Effective selector patterns after override/declared/parent-fallback precedence."""
+    disabled: bool
+    declared_model: tuple[str, ...] | None = None
+    """Selectors declared in agent frontmatter, in priority order."""
+    declared_thinking_level: str | None = None
+    override: JsonValue | None = None
+    """Value in `task.agentModelOverrides`, if any: a selector or selector list."""
+    role: str | None = None
+    resolved: RpcResolvedModel | None = None
+
+
+@dataclass(slots=True, frozen=True, kw_only=True)
+class RpcAgentsResult:
+    default_agent: str
+    agents: tuple[RpcAgentInfo, ...]
+
+
+@dataclass(slots=True, frozen=True, kw_only=True)
 class TodoItem:
     content: str
     status: TodoStatus
@@ -1569,6 +1624,10 @@ class ConfigUpdateEvent:
     type: Literal["config_update"] = "config_update"
     model: ModelInfo | None = None
     thinking_level: ThinkingLevel | None = None
+    model_roles: bool | None = None
+    """`true` when model roles changed; refetch `get_model_roles`."""
+    agents: bool | None = None
+    """`true` when agent model overrides changed; refetch `get_agents`."""
 
 
 @dataclass(slots=True, frozen=True, kw_only=True)
@@ -2067,6 +2126,63 @@ def parse_model_info(value: object, path: str = "ModelInfo") -> ModelInfo:
         priority=optional(payload, "priority", decode_int, path),
         thinking=optional(payload, "thinking", parse_thinking_config, path),
         compat=optional(payload, "compat", decode_json_object, path),
+    )
+
+
+def parse_rpc_resolved_model(value: object, path: str = "RpcResolvedModel") -> RpcResolvedModel:
+    payload = expect_object(value, path)
+    return RpcResolvedModel(
+        provider=required(payload, "provider", decode_str, path),
+        id=required(payload, "id", decode_str, path),
+        name=required(payload, "name", decode_str, path),
+        thinking_level=optional(payload, "thinkingLevel", _decode_thinking_level, path),
+    )
+
+
+def parse_rpc_model_role(value: object, path: str = "RpcModelRole") -> RpcModelRole:
+    payload = expect_object(value, path)
+    return RpcModelRole(
+        id=required(payload, "id", decode_str, path),
+        name=required(payload, "name", decode_str, path),
+        section=required(payload, "section", cast('Decoder[Literal["chat", "kind"]]', literal(frozenset({"chat", "kind"}))), path),
+        source=required(payload, "source", cast('Decoder[Literal["global", "project", "fallback", "active", "unset"]]', literal(frozenset({"global", "project", "fallback", "active", "unset"}))), path),
+        eligible=required(payload, "eligible", array(decode_str), path),
+        configured=optional(payload, "configured", decode_str, path),
+        fallback_from=optional(payload, "fallbackFrom", decode_str, path),
+        resolved=optional(payload, "resolved", parse_rpc_resolved_model, path),
+        warning=optional(payload, "warning", decode_str, path),
+    )
+
+
+def parse_rpc_model_roles_result(value: object, path: str = "RpcModelRolesResult") -> RpcModelRolesResult:
+    payload = expect_object(value, path)
+    return RpcModelRolesResult(
+        storage=required(payload, "storage", cast('Decoder[Literal["global", "project"]]', literal(frozenset({"global", "project"}))), path),
+        roles=required(payload, "roles", array(parse_rpc_model_role), path),
+    )
+
+
+def parse_rpc_agent_info(value: object, path: str = "RpcAgentInfo") -> RpcAgentInfo:
+    payload = expect_object(value, path)
+    return RpcAgentInfo(
+        name=required(payload, "name", decode_str, path),
+        description=required(payload, "description", decode_str, path),
+        source=required(payload, "source", decode_str, path),
+        patterns=required(payload, "patterns", array(decode_str), path),
+        disabled=required(payload, "disabled", decode_bool, path),
+        declared_model=optional(payload, "declaredModel", array(decode_str), path),
+        declared_thinking_level=optional(payload, "declaredThinkingLevel", decode_str, path),
+        override=optional(payload, "override", decode_json, path),
+        role=optional(payload, "role", decode_str, path),
+        resolved=optional(payload, "resolved", parse_rpc_resolved_model, path),
+    )
+
+
+def parse_rpc_agents_result(value: object, path: str = "RpcAgentsResult") -> RpcAgentsResult:
+    payload = expect_object(value, path)
+    return RpcAgentsResult(
+        default_agent=required(payload, "defaultAgent", decode_str, path),
+        agents=required(payload, "agents", array(parse_rpc_agent_info), path),
     )
 
 
@@ -3159,6 +3275,8 @@ def parse_config_update_event(value: object, path: str = "ConfigUpdateEvent") ->
     return ConfigUpdateEvent(
         model=optional(payload, "model", parse_model_info, path),
         thinking_level=optional(payload, "thinkingLevel", _decode_thinking_level, path),
+        model_roles=optional(payload, "modelRoles", decode_bool, path),
+        agents=optional(payload, "agents", decode_bool, path),
     )
 
 
@@ -3800,7 +3918,7 @@ class WireClient:
         params: dict[str, object] = {}
         return required(expect_object(self._command("dictation_stop", params, timeout=600), "dictation_stop"), "text", decode_str, "dictation_stop")
 
-    def set_model(self, provider: str, model_id: str, *, thinking_level: ConfiguredThinkingLevel | None = None, role: str | None = None) -> ModelInfo:
+    def set_model(self, provider: str, model_id: str, *, thinking_level: ConfiguredThinkingLevel | None = None, role: str | None = None, persist: bool | None = None) -> ModelInfo:
         """Select a model by provider and id."""
         params: dict[str, object] = {}
         params["provider"] = provider
@@ -3809,7 +3927,33 @@ class WireClient:
             params["thinkingLevel"] = thinking_level
         if role is not None:
             params["role"] = role
+        if persist is not None:
+            params["persist"] = persist
         return parse_model_info(self._command("set_model", params), "set_model")
+
+    def get_model_roles(self) -> RpcModelRolesResult:
+        """List model roles with their configured and resolved models."""
+        params: dict[str, object] = {}
+        return parse_rpc_model_roles_result(self._command("get_model_roles", params), "get_model_roles")
+
+    def set_model_role(self, role: str, selector: str | None) -> RpcModelRole:
+        """Assign a model selector to a role; `null` clears it."""
+        params: dict[str, object] = {}
+        params["role"] = role
+        params["selector"] = selector
+        return parse_rpc_model_role(self._command("set_model_role", params), "set_model_role")
+
+    def get_agents(self) -> RpcAgentsResult:
+        """List task agents with their model assignments."""
+        params: dict[str, object] = {}
+        return parse_rpc_agents_result(self._command("get_agents", params), "get_agents")
+
+    def set_agent_model(self, agent: str, selector: str | None) -> RpcAgentInfo:
+        """Override a task agent's model selector; `null` clears the override."""
+        params: dict[str, object] = {}
+        params["agent"] = agent
+        params["selector"] = selector
+        return parse_rpc_agent_info(self._command("set_agent_model", params), "set_agent_model")
 
     def cycle_model(self) -> ModelCycleResult | None:
         """Cycle to the next model."""
@@ -4441,8 +4585,13 @@ __all__ = [
     "RetryFallbackAppliedEvent",
     "RetryFallbackSucceededEvent",
     "RpcAgentEvent",
+    "RpcAgentInfo",
+    "RpcAgentsResult",
     "RpcFrameErrorEvent",
+    "RpcModelRole",
+    "RpcModelRolesResult",
     "RpcNotification",
+    "RpcResolvedModel",
     "SelectOptionDetail",
     "SelectUiRequest",
     "SessionAiu",
@@ -4632,7 +4781,12 @@ __all__ = [
     "parse_retry_fallback_applied_event",
     "parse_retry_fallback_succeeded_event",
     "parse_rpc_agent_event",
+    "parse_rpc_agent_info",
+    "parse_rpc_agents_result",
     "parse_rpc_frame_error_event",
+    "parse_rpc_model_role",
+    "parse_rpc_model_roles_result",
+    "parse_rpc_resolved_model",
     "parse_select_option_detail",
     "parse_select_ui_request",
     "parse_session_aiu",

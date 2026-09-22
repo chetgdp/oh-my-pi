@@ -249,10 +249,25 @@ export const rpcCommands: readonly RpcCommandSpec[] = [
 			),
 			"role?": doc(
 				"string",
-				"Model role the switch records (a quick-role pick passes its role); default `default`. Nothing is persisted.",
+				"Model role the switch records (a quick-role pick passes its role); default `default`.",
 			),
+			"persist?": doc("boolean", "Persist the selection to settings for the role."),
 		},
 		result: "ModelInfo",
+	},
+	{ name: "get_model_roles", doc: "List model roles with their configured and resolved models.", result: "RpcModelRolesResult" },
+	{
+		name: "set_model_role",
+		doc: "Assign a model selector to a role; `null` clears it.",
+		params: { role: "string", selector: "string | null" },
+		result: "RpcModelRole",
+	},
+	{ name: "get_agents", doc: "List task agents with their model assignments.", result: "RpcAgentsResult" },
+	{
+		name: "set_agent_model",
+		doc: "Override a task agent's model selector; `null` clears the override.",
+		params: { agent: "string", selector: "string | null" },
+		result: "RpcAgentInfo",
 	},
 	{ name: "cycle_model", doc: "Cycle to the next model.", result: "ModelCycleResult", nullable: true },
 	{

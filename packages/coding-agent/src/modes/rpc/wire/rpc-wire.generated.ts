@@ -408,6 +408,56 @@ export type SubagentSubscriptionLevel = "off" | "progress" | "events";
 
 export type AgentSource = "bundled" | "user" | "project";
 
+/** Concrete model a role or agent resolves to right now. */
+export interface RpcResolvedModel {
+	provider: string;
+	id: string;
+	name: string;
+	thinkingLevel?: ThinkingLevel;
+}
+
+export interface RpcModelRole {
+	id: string;
+	/** Human label (e.g. `Fast` for smol); custom roles use the id. */
+	name: string;
+	section: "chat" | "kind";
+	/** Where the effective value comes from: `fallback` inherits from `fallbackFrom`; `active` is the default role tracking the session model. */
+	source: "global" | "project" | "fallback" | "active" | "unset";
+	/** provider/id keys of models eligible for this role. */
+	eligible: string[];
+	/** Configured selector as stored in settings (may carry `:level`). */
+	configured?: string;
+	fallbackFrom?: string;
+	resolved?: RpcResolvedModel;
+	warning?: string;
+}
+
+export interface RpcModelRolesResult {
+	storage: "global" | "project";
+	roles: RpcModelRole[];
+}
+
+export interface RpcAgentInfo {
+	name: string;
+	description: string;
+	source: string;
+	/** Effective selector patterns after override/declared/parent-fallback precedence. */
+	patterns: string[];
+	disabled: boolean;
+	/** Selectors declared in agent frontmatter, in priority order. */
+	declaredModel?: string[];
+	declaredThinkingLevel?: string;
+	/** Value in `task.agentModelOverrides`, if any: a selector or selector list. */
+	override?: unknown;
+	role?: string;
+	resolved?: RpcResolvedModel;
+}
+
+export interface RpcAgentsResult {
+	defaultAgent: string;
+	agents: RpcAgentInfo[];
+}
+
 export type SubagentStatus = "pending" | "running" | "completed" | "failed" | "aborted";
 
 export interface TodoItem {
@@ -1341,6 +1391,10 @@ export interface ConfigUpdateEvent {
 	type: "config_update";
 	model?: ModelInfo;
 	thinkingLevel?: ThinkingLevel;
+	/** `true` when model roles changed; refetch `get_model_roles`. */
+	modelRoles?: boolean;
+	/** `true` when agent model overrides changed; refetch `get_agents`. */
+	agents?: boolean;
 }
 
 /** An event could not fit within the transport limits and was dropped. */
@@ -1862,8 +1916,20 @@ export interface SetModelParams {
 	modelId: string;
 	/** Thinking level to run the model at, clamped to it; omitted re-applies the session's level. */
 	thinkingLevel?: ConfiguredThinkingLevel;
-	/** Model role the switch records (a quick-role pick passes its role); default `default`. Nothing is persisted. */
+	/** Model role the switch records (a quick-role pick passes its role); default `default`. */
 	role?: string;
+	/** Persist the selection to settings for the role. */
+	persist?: boolean;
+}
+
+export interface SetModelRoleParams {
+	role: string;
+	selector: string | null;
+}
+
+export interface SetAgentModelParams {
+	agent: string;
+	selector: string | null;
 }
 
 export interface GetAvailableModelsResult {
@@ -2103,6 +2169,10 @@ export interface RpcWireCommands {
 	dictation_start: { params: DictationStartParams; result: undefined };
 	dictation_stop: { params: undefined; result: DictationStopResult };
 	set_model: { params: SetModelParams; result: ModelInfo };
+	get_model_roles: { params: undefined; result: RpcModelRolesResult };
+	set_model_role: { params: SetModelRoleParams; result: RpcModelRole };
+	get_agents: { params: undefined; result: RpcAgentsResult };
+	set_agent_model: { params: SetAgentModelParams; result: RpcAgentInfo };
 	cycle_model: { params: undefined; result: ModelCycleResult | null };
 	get_available_models: { params: undefined; result: GetAvailableModelsResult };
 	get_model_picker: { params: GetModelPickerParams; result: ModelPickerResult };

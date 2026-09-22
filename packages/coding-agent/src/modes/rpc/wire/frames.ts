@@ -144,7 +144,13 @@ export const frameDefs = {
 		"A builtin slash command changed the session title.",
 	),
 	ConfigUpdateEvent: doc(
-		{ type: "'config_update'", "model?": "ModelInfo", "thinkingLevel?": "ThinkingLevel" },
+		{
+			type: "'config_update'",
+			"model?": "ModelInfo",
+			"thinkingLevel?": "ThinkingLevel",
+			"modelRoles?": doc("boolean", "`true` when model roles changed; refetch `get_model_roles`."),
+			"agents?": doc("boolean", "`true` when agent model overrides changed; refetch `get_agents`."),
+		},
 		"A builtin slash command changed the model configuration.",
 	),
 	RpcFrameErrorEvent: doc(
