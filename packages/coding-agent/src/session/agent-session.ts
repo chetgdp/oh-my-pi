@@ -374,6 +374,7 @@ import type {
 	FollowUpOptions,
 	FreshSessionResult,
 	ModelCycleResult,
+	ModelSource,
 	Prewalk,
 	PromptFollowUp,
 	PromptOptions,
@@ -562,6 +563,7 @@ import { collectSubSessions, type SubSession } from "./sub-sessions";
 import { completionRecord, journalCompletion } from "./model-usage-journal";
 import {
 	type BranchSummaryEntry,
+	EPHEMERAL_MODEL_CHANGE_ROLE,
 	isAutomaticForkTrigger,
 	type NewSessionOptions,
 	type PersistedSessionInit,
@@ -8184,6 +8186,44 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	 */
 	get servingModel(): ServingModel | undefined {
 		return this.#recovery.servingModel;
+	}
+
+	/**
+	 * Why the active model is what it is. Absent when no model-change entry exists.
+	 */
+	get modelSource(): ModelSource | undefined {
+		const lastEntry = this.sessionManager.getLastModelChangeEntry();
+		if (!lastEntry) return undefined;
+
+		const serving = this.servingModel;
+		const requestedModelString = this.model ? `${this.model.provider}/${this.model.id}` : undefined;
+		if (
+			serving?.isFallback &&
+			requestedModelString &&
+			(serving.modelIdentity ?? serving.selector) !== requestedModelString
+		) {
+			const role =
+				lastEntry.role && lastEntry.role !== EPHEMERAL_MODEL_CHANGE_ROLE && lastEntry.role !== "temporary"
+					? lastEntry.role
+					: undefined;
+			return {
+				kind: "fallback",
+				fallbackFrom: requestedModelString,
+				...(role ? { role } : {}),
+			};
+		}
+
+		const role = lastEntry.role;
+		if (role === "temporary") {
+			return { kind: "temporary" };
+		}
+		if (role === EPHEMERAL_MODEL_CHANGE_ROLE) {
+			return { kind: "ephemeral" };
+		}
+		return {
+			kind: "role",
+			role: role ?? "default",
+		};
 	}
 
 	/** Install the interactive decision surface for reserve-triggered model changes; it waits for the user mid-turn. */
