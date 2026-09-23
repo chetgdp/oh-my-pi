@@ -120,6 +120,7 @@ import {
 	handleSetAgentPrewalk,
 	handleSetAgentServiceTier,
 } from "./rpc-agents";
+import { RpcLoginController, buildLoginStatus } from "./rpc-login";
 import { errorResponse, success, type RpcOutput } from "./rpc-response";
 import type {
 	RpcAbortAndRestoreQueueResult,
@@ -520,6 +521,8 @@ export function dispatchRpcControlFrame(parsed: unknown, deps: RpcInputFrameDeps
 	return false;
 }
 
+export const BACKGROUND_COMMANDS: ReadonlySet<string> = new Set(["bash", "login_start", "login_input", "login_cancel"]);
+
 /**
  * Commands that skip the serial queue entirely; see {@link dispatchRpcInputFrame}.
  * (`prompt`, `steer_subagent`, and `handoff` also run in the background, but start through
@@ -528,13 +531,16 @@ export function dispatchRpcControlFrame(parsed: unknown, deps: RpcInputFrameDeps
  * the `navigate_tree` whose summary it stops.
  * A Set, not a Record: `type` is untrusted input and must not hit prototype keys.
  */
-const BACKGROUND_COMMANDS: ReadonlySet<string> = new Set<RpcCommand["type"]>([
+export const BACKGROUND_COMMANDS: ReadonlySet<string> = new Set<RpcCommand["type"]>([
 	"bash",
 	"predict_word",
 	"live_start",
 	"live_connect",
 	"btw_cancel",
 	"abort_branch_summary",
+	"login_start",
+	"login_input",
+	"login_cancel",
 ]);
 
 /**
@@ -2064,6 +2070,7 @@ export function serveRpc(session: AgentSession, transport: RpcTransport, options
 		internalUiContext.askDialogEnabled = command.enabled === true;
 		return success(command.id, "set_ask_dialog", { enabled: internalUiContext.askDialogEnabled });
 	};
+	const loginController = new RpcLoginController(session, output);
 
 	const unsubscribeSession = session.subscribe(event => {
 		sessionEvents.forward(event);
@@ -3279,6 +3286,26 @@ export function serveRpc(session: AgentSession, transport: RpcTransport, options
 				return success(id, "predict_word_feedback");
 			}
 
+			// =================================================================
+			// Login (webgui contract O)
+			// =================================================================
+
+			case "get_login_status": {
+				return success(id, "get_login_status", buildLoginStatus(session));
+			}
+
+			case "login_start": {
+				return loginController.start(command, id);
+			}
+
+			case "login_input": {
+				return loginController.input(command, id);
+			}
+
+			case "login_cancel": {
+				return loginController.cancel(command, id);
+			}
+
 			default: {
 				const unknownCommand = command as { type: string };
 				return errorResponse(id, unknownCommand.type, `Unknown command: ${unknownCommand.type}`);
@@ -3405,6 +3432,7 @@ export function serveRpc(session: AgentSession, transport: RpcTransport, options
 		sessionDictationBridge.dispose();
 		await liveBridge.stop();
 		await btw.close().catch(reportBtwCloseFailure);
+		loginController.dispose("RPC client disconnected");
 		await inputDispatcher.drain();
 		// A backgrounded builtin (e.g. a /mcp reauth browser wait) must not park
 		// the drain: tear it down now that the client is gone.
