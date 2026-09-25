@@ -295,6 +295,14 @@ describe("RPC Pi-compatible primitives (live server)", () => {
 		});
 		expect(await request({ type: "get_state", id: "state-off" })).toMatchObject({ data: { thinkingLevel: "off" } });
 
+		// set_session_name updates the session name reported by get_state.
+		expect(await request({ type: "set_session_name", id: "rename-1", name: "Renamed Workspace" })).toMatchObject(
+			succeeded("rename-1", "set_session_name"),
+		);
+		expect(await request({ type: "get_state", id: "state-named" })).toMatchObject({
+			data: { sessionName: "Renamed Workspace" },
+		});
+
 		// Command discovery stays an OMP dialect: the Pi-spelled alias is not served (issue #6).
 		expect(await request({ type: "get_available_commands", id: "cmds-a" })).toMatchObject(
 			succeeded("cmds-a", "get_available_commands", { commands: expect.any(Array) }),
