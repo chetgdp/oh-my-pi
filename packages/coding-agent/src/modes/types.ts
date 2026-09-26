@@ -13,6 +13,7 @@ import type { ModelSpeed } from "../config/service-tier";
 import type { KeybindingsManager } from "../config/keybindings/keybindings";
 import type { SpaceHoldHandler } from "../config/keybindings/space-hold";
 import type { RpcServeFn } from "./rpc/rpc-socket";
+import type { RpcPlanReviewAction } from "./rpc/rpc-types";
 import type { Settings } from "../config/settings";
 import type { AiuTotals } from "../session/aiu-billing";
 import type {
@@ -1206,6 +1207,20 @@ export interface InteractiveModeContext {
 	getPendingPlanReview(): PlanReviewRequestedEvent | undefined;
 	openPlanReview(options?: { fromExtension?: boolean }): Promise<boolean>;
 	readonly sessionModes: ExtensionSessionModes;
+	readonly planModePaused: boolean;
+	enterPlanMode(options?: {
+		planFilePath?: string;
+		workflow?: "parallel" | "iterative";
+		preserveRestoredModel?: boolean;
+	}): Promise<void>;
+	exitPlanMode(options?: {
+		silent?: boolean;
+		paused?: boolean;
+		deferModelRestore?: boolean;
+		interruptActiveTurn?: boolean;
+	}): Promise<void>;
+	dismissPlanReview(): void;
+	answerPlanReview(action: RpcPlanReviewAction, feedback?: string): boolean;
 
 	// Hook UI methods
 	initHooksAndCustomTools(): Promise<void>;

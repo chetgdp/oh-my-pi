@@ -102,6 +102,8 @@ import {
 import { onDownloadActivity } from "../downloads/activity";
 import { autosaveApprovedPlan, planSaveFileName } from "../plan-mode/plan-autosave";
 import { resolvePlanModelTransition } from "../plan-mode/model-transition";
+import { getRpcPlanCoordinator } from "./rpc/rpc-plan";
+import type { RpcPlanReviewAction } from "./rpc/rpc-types";
 import guidedGoalInterviewPrompt from "../prompts/goals/guided-goal-interview.md" with { type: "text" };
 import planFilenamePrompt from "../prompts/system/plan-filename.md" with { type: "text" };
 import planModeApprovedPrompt from "../prompts/system/plan-mode-approved.md" with { type: "text" };
@@ -4141,6 +4143,7 @@ export class InteractiveMode implements InteractiveModeContext {
 	#updatePlanModeStatus(): void {
 		this.statusLine.setModes({ plan: this.planModeEnabled });
 		this.#notifyModeChanged();
+		getRpcPlanCoordinator(this.session).broadcastPlanState();
 	}
 
 	#updateVibeModeStatus(): void {
@@ -4524,6 +4527,14 @@ export class InteractiveMode implements InteractiveModeContext {
 		this.showStatus(`Plan mode enabled. Plan file: ${planFilePath}`);
 	}
 
+	async enterPlanMode(options?: {
+		planFilePath?: string;
+		workflow?: "parallel" | "iterative";
+		preserveRestoredModel?: boolean;
+	}): Promise<void> {
+		await this.#enterPlanMode(options);
+	}
+
 	#planModeJournalData(planFilePath: string): Record<string, unknown> {
 		const previous = this.#planModePreviousModelState;
 		const identity =
@@ -4644,6 +4655,16 @@ export class InteractiveMode implements InteractiveModeContext {
 		}
 		this.sessionManager.appendModeChange("none");
 		this.#updatePlanModeStatus();
+	}
+
+	/** RPC plan delegate entry; upstream `#exitPlanMode` takes no options, so they are not forwarded. */
+	async exitPlanMode(_options?: {
+		silent?: boolean;
+		paused?: boolean;
+		deferModelRestore?: boolean;
+		interruptActiveTurn?: boolean;
+	}): Promise<void> {
+		await this.#exitPlanMode();
 	}
 
 	async #enterGoalMode(options: {
@@ -4890,6 +4911,15 @@ export class InteractiveMode implements InteractiveModeContext {
 		if (pick(choice)) return true;
 		pending.remote = undefined;
 		return false;
+	}
+
+	dismissPlanReview(): void {
+		this.#hidePlanReview();
+	}
+
+	answerPlanReview(action: RpcPlanReviewAction, feedback?: string): boolean {
+		const reviewId = this.#pendingPlanReview?.request.reviewId;
+		return reviewId !== undefined && this.resolvePlanReview(reviewId, action, { feedback });
 	}
 
 	/** The keep-context approval, measured against `executionModel`'s window; disabled past the threshold. */
@@ -5953,6 +5983,8 @@ export class InteractiveMode implements InteractiveModeContext {
 				this.showError(`Failed to save plan: ${errorMessage(error)}`);
 			}
 		};
+		const rpcPlanCoordinator = getRpcPlanCoordinator(this.session);
+		const rpcReviewId = rpcPlanCoordinator.startTuiProposal({ title: details.title, planFilePath, planContent });
 		this.#pendingPlanReview = {
 			request,
 			save: () => void savePlan(undefined, planSaveFileName(details.title)),
@@ -6012,7 +6044,12 @@ export class InteractiveMode implements InteractiveModeContext {
 			() => requestDelivered.resolve(),
 		);
 		const release = holdBlockedStatus({ state: "blocked", kind: "permission", msg: `Review plan: ${details.title}` });
-		const choice = await choicePromise.finally(release);
+		let choice: string | undefined;
+		try {
+			choice = await choicePromise.finally(release);
+		} finally {
+			rpcPlanCoordinator.endTuiProposal(rpcReviewId);
+		}
 		if (this.#pendingPlanReview === pending) this.#pendingPlanReview = undefined;
 		const remote = pending.remote;
 		const closePlanReview = (): void => this.#hidePlanReview(pending);
