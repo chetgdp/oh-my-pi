@@ -14,23 +14,23 @@ import {
 	RpcShutdownCoordinator,
 } from "@oh-my-pi/pi-coding-agent/modes/rpc/rpc-mode";
 import type {
-	RpcCommand,
+	RpcServerCommand,
 	RpcExtensionUIResponse,
 	RpcHostToolCallRequest,
 	RpcHostToolCancelRequest,
-	RpcResponse,
+	RpcServerResponse,
 } from "@oh-my-pi/pi-coding-agent/modes/rpc/rpc-types";
 import { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
 import { AuthStorage } from "@oh-my-pi/pi-coding-agent/session/auth-storage";
 import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
 import * as imageLoading from "@oh-my-pi/pi-coding-agent/utils/image-loading";
 
-type OutputFrame = RpcResponse | object;
+type OutputFrame = RpcServerResponse | object;
 /** Answers one command type with the response's `data` (undefined for none); throwing fails the command. */
-type Handler = (command: RpcCommand) => unknown;
+type Handler = (command: RpcServerCommand) => unknown;
 
 const ok = (id: string | undefined, command: string, data?: unknown) =>
-	({ id, type: "response", command, success: true, ...(data === undefined ? {} : { data }) }) as RpcResponse;
+	({ id, type: "response", command, success: true, ...(data === undefined ? {} : { data }) }) as RpcServerResponse;
 const failed = (id: string, command: string, error: string) => ({
 	id,
 	type: "response",
@@ -41,7 +41,7 @@ const failed = (id: string, command: string, error: string) => ({
 
 /** Input-frame deps whose commands are answered by `handlers`; unknown command types fail the test. */
 function makeDeps(
-	handlers: Partial<Record<RpcCommand["type"], Handler>>,
+	handlers: Partial<Record<RpcServerCommand["type"], Handler>>,
 	pendingExtensionRequests?: Map<string, PendingExtensionRequest>,
 ) {
 	const outputs: OutputFrame[] = [];
@@ -56,13 +56,13 @@ function makeDeps(
 		output: obj => {
 			outputs.push(obj as OutputFrame);
 		},
-		errorResponse: (id, command, message) => failed(id ?? "", command, message) as RpcResponse,
+		errorResponse: (id, command, message) => failed(id ?? "", command, message) as RpcServerResponse,
 		pendingExtensionRequests: pendingExtensionRequests ?? new Map<string, PendingExtensionRequest>(),
 		onHostToolResult: () => {},
 		onHostToolUpdate: () => {},
 		onHostUriResult: () => {},
 	};
-	const ids = () => outputs.map(frame => (frame as RpcResponse).id);
+	const ids = () => outputs.map(frame => (frame as RpcServerResponse).id);
 	return { deps, outputs, started, ids, dispatcher: new RpcInputDispatcher({ deps }) };
 }
 
@@ -189,7 +189,7 @@ describe("RpcInputDispatcher", () => {
 	});
 
 	// Commands that wait on something outside the queue run beside it, so an abort still gets through.
-	test.each<[string, RpcCommand]>([
+	test.each<[string, RpcServerCommand]>([
 		[
 			"a steer_subagent waiting for the subagent to accept",
 			{ id: "slow", type: "steer_subagent", subagentId: "SubagentA", message: "go" },

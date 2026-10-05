@@ -9,7 +9,7 @@ import {
 	RpcSessionSettleWatcher,
 	watchedScheduledTurnProbe,
 } from "@oh-my-pi/pi-coding-agent/modes/rpc/rpc-session-settle";
-import type { RpcSessionState } from "@oh-my-pi/pi-coding-agent/modes/rpc/rpc-types";
+import type { RpcServerSessionState } from "@oh-my-pi/pi-coding-agent/modes/rpc/rpc-types";
 import type { AgentSessionEvent } from "@oh-my-pi/pi-coding-agent/session/agent-session";
 import { isSessionSettled, type SessionSettleState } from "@oh-my-pi/pi-coding-agent/session/session-settle";
 import type { GoalModeState } from "@oh-my-pi/pi-coding-agent/goals/state";
@@ -41,7 +41,7 @@ function goalState(objective: string, status: "active" | "paused" = "active", id
 	};
 }
 
-const toolsOf = (state: RpcSessionState) => state.dumpTools?.map(tool => tool.name) ?? [];
+const toolsOf = (state: RpcServerSessionState) => state.dumpTools?.map(tool => tool.name) ?? [];
 
 describe("RPC goal command", () => {
 	let client: RpcClient | undefined;
