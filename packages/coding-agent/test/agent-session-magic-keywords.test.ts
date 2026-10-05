@@ -58,6 +58,8 @@ describe("AgentSession magic keyword settings", () => {
 		["please workflowz this", ["task"], []],
 		["jevify this commit", ["task"], []],
 		["jevify this commit", ["eval"], ["jevify-notice"]],
+		["dialecticz should the cache live in the hub", ["dialectic"], ["dialectic-notice"]],
+		["dialecticz should the cache live in the hub", [], []],
 	] as const)("%s with tools %j appends notices %j", async (text, toolNames, expected) => {
 		expect(noticeTypes(await promptMessages(text, toolNames))).toEqual([...expected]);
 	});
