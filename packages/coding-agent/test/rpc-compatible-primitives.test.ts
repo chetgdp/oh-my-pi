@@ -303,6 +303,13 @@ describe("RPC Pi-compatible primitives (live server)", () => {
 			data: { sessionName: "Renamed Workspace" },
 		});
 
+		// light omits the dump-only fields and keeps the rest.
+		const stateLight = await request({ type: "get_state", id: "state-light", light: true });
+		expect(stateLight.success).toBe(true);
+		expect(stateLight.data).not.toHaveProperty("systemPrompt");
+		expect(stateLight.data).not.toHaveProperty("dumpTools");
+		expect(stateLight.data).toHaveProperty("sessionName", "Renamed Workspace");
+
 		// Command discovery stays an OMP dialect: the Pi-spelled alias is not served (issue #6).
 		expect(await request({ type: "get_available_commands", id: "cmds-a" })).toMatchObject(
 			succeeded("cmds-a", "get_available_commands", { commands: expect.any(Array) }),

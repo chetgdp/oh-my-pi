@@ -21,7 +21,7 @@ use omp_rpc::*;
 // Opens the session with this id, or starts one under it; `process()` builds `omp --mode rpc ...`.
 let options = LaunchOptions { session_id: Some(host_id), ..LaunchOptions::default() };
 let (client, events) = Client::spawn(options.process(), ClientOptions::default())?; // waits for `ready`, negotiates v2
-let state = client.call(&GetStateCommand {})?;
+let state = client.call(&GetStateCommand { light: None })?;
 let turn = client.prompt_and_wait(
     &PromptCommand { message: "say hi".into(), images: None, streaming_behavior: None },
     DEFAULT_PROMPT_TIMEOUT,

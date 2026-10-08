@@ -75,7 +75,7 @@ export type RpcCommand =
 	  }
 
 	// State
-	| { id?: string; type: "get_state" }
+	| { id?: string; type: "get_state"; light?: boolean }
 	| { id?: string; type: "set_fast_mode"; enabled: boolean }
 	| { id?: string; type: "set_slow_mode"; enabled: boolean }
 	| {
