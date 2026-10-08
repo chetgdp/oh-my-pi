@@ -9,7 +9,7 @@ import { MAX_RPC_FRAME_BYTES, RpcFrameEncoder } from "@oh-my-pi/pi-coding-agent/
 import { RpcSessionEventForwarder } from "@oh-my-pi/pi-coding-agent/modes/rpc/rpc-session-events";
 import type {
 	RpcDeltaMessageUpdateFrame,
-	RpcProjectedSessionEventFrame,
+	RpcForwardedSessionEventFrame,
 } from "@oh-my-pi/pi-coding-agent/modes/rpc/rpc-types";
 import { AgentSession, type AgentSessionEvent } from "@oh-my-pi/pi-coding-agent/session/agent-session";
 import { AuthStorage } from "@oh-my-pi/pi-coding-agent/session/auth-storage";
@@ -36,12 +36,12 @@ function update(): AgentSessionEvent {
 	} as unknown as AgentSessionEvent;
 }
 
-function idsOf(frames: RpcProjectedSessionEventFrame[]): Array<[string, string | undefined]> {
+function idsOf(frames: RpcForwardedSessionEventFrame[]): Array<[string, string | undefined]> {
 	return frames.map(frame => [frame.type, "messageId" in frame ? frame.messageId : undefined]);
 }
 
 function projection(delta = false) {
-	const frames: RpcProjectedSessionEventFrame[] = [];
+	const frames: RpcForwardedSessionEventFrame[] = [];
 	const forwarder = new RpcSessionEventForwarder(frame => frames.push(frame));
 	if (delta) forwarder.setFilter(null, "delta");
 	const emit = (message: AssistantMessage, assistantMessageEvent: AssistantMessageEvent) =>
@@ -264,6 +264,27 @@ describe("RpcSessionEventForwarder", () => {
 			["message_start", "msg-2"],
 		]);
 	});
+
+	test("tool_execution_end keeps its result until the client opts out, then drops only that field", () => {
+		const { frames, forwarder } = projection();
+		const end: AgentSessionEvent = {
+			type: "tool_execution_end",
+			toolCallId: "call-1",
+			toolName: "read",
+			result: { content: [{ type: "text", text: "body" }] },
+			isError: false,
+		};
+		forwarder.forward(end);
+		forwarder.setOmitToolResults(true);
+		forwarder.forward(end);
+		forwarder.forward({ type: "agent_start" });
+
+		expect(frames).toEqual([
+			end,
+			{ type: "tool_execution_end", toolCallId: "call-1", toolName: "read", isError: false },
+			{ type: "agent_start" },
+		]);
+	});
 });
 
 type Block = AssistantMessage["content"][number];
@@ -405,8 +426,8 @@ describe("delta message updates over a real session run", () => {
 			});
 			await session.prompt("go");
 
-			const fullFrames = full.map(line => JSON.parse(line) as RpcProjectedSessionEventFrame);
-			const deltaFrames = delta.map(line => JSON.parse(line) as RpcProjectedSessionEventFrame);
+			const fullFrames = full.map(line => JSON.parse(line) as RpcForwardedSessionEventFrame);
+			const deltaFrames = delta.map(line => JSON.parse(line) as RpcForwardedSessionEventFrame);
 			expect(deltaFrames.map(frame => frame.type)).toEqual(fullFrames.map(frame => frame.type));
 
 			// Block by block: a start's shell plus deltas must equal the full-mode block at its end, and the message's
