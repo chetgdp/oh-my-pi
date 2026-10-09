@@ -5972,6 +5972,11 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 				void (mcpNamespaces?.waitForPending() ?? Promise.resolve()).finally(() => owned.close());
 			});
 		}
+		// The manager outlives /new and session switches; `once` must track the
+		// adopted session's persisted injections, not the previous session's.
+		session.registerSessionChangeCallback(() =>
+			ttsrManager.restoreInjected(session.sessionManager.buildSessionContext().injectedTtsrRules),
+		);
 		// A caller-supplied store belongs to the caller (the CLI keeps it in sync itself).
 		if (ownsAuthStorage) createAuthStorageSettingsSync(session, authStorage, modelRegistry);
 		// One coalesced prompt rebuild for every prompt input (rule bucketing, the
