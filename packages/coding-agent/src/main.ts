@@ -95,7 +95,10 @@ import { cfgMcpAllowedServers } from "./mcp/settings";
 import type { InteractiveMode } from "./modes/interactive-mode";
 import { offerForeignConfigMigration, pendingForeignConfigMigration } from "./modes/foreign-config-migration";
 import { formatSessionContinuationNotice } from "./modes/persistence-failure";
+import type { RpcHostOptions } from "./modes/rpc/rpc-host";
+import { getRpcHostRun, RPC_HOST_EXIT_ALREADY_HOSTED } from "./modes/rpc/rpc-host-launch";
 import { claimRpcInput } from "./modes/rpc/rpc-input";
+import { acquireSessionLock } from "./modes/rpc/rpc-registry";
 import type { NoticeEvent } from "./modes/rpc/wire/rpc-wire.generated";
 import { CURRENT_SETUP_VERSION } from "./config/setup-version";
 import type * as SetupWizardModule from "./modes/setup";
@@ -2160,6 +2163,17 @@ export async function runRootCommand(
 				startupNotice(pendingToolWarning);
 			}
 		}
+		const hostRun = mode === "rpc" ? getRpcHostRun() : undefined;
+		// Lock before building the session: a second host must not touch the session file at all.
+		if (
+			hostRun &&
+			sessionManager &&
+			!acquireSessionLock(sessionManager.getSessionId(), { dir: hostRun.registryDir })
+		) {
+			logger.warn("Session already hosted; exiting", { sessionId: sessionManager.getSessionId() });
+			process.stderr.write(`Session ${sessionManager.getSessionId()} is already hosted by another process\n`);
+			process.exit(RPC_HOST_EXIT_ALREADY_HOSTED);
+		}
 		await pluginPreloadPromise;
 
 		let startupTelemetry: CreateAgentSessionOptions["telemetry"];
@@ -2619,7 +2633,15 @@ export async function runRootCommand(
 			postmortem.register("settings-file-watcher", () => settingsInstance.stopWatching(), { exitOnly: true });
 		}
 
-		if (isRpcMode(mode)) {
+		if (hostRun) {
+			// Latency boundary, as for runRpcMode below: host server code stays out of other launches.
+			const runRpcHost: (session: AgentSession, options: RpcHostOptions) => Promise<never> = (
+				await import("./modes/rpc/rpc-host")
+			).runRpcHost;
+			stopStartupWatchdog();
+			logger.endTiming();
+			await runRpcHost(session, { ...hostRun, setToolUIContext, subagentEventBus });
+		} else if (isRpcMode(mode)) {
 			const { runRpcMode } = await import("./modes/rpc/rpc-mode");
 			stopStartupWatchdog();
 			logger.endTiming();
