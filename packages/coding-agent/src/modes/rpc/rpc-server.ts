@@ -18,6 +18,7 @@ import { toolWireSchema } from "@oh-my-pi/pi-ai/utils/schema";
 import { routedModelsAreEqual } from "@oh-my-pi/pi-catalog/models";
 import { $env, getBaseConfigRoot, isRecord, logger, pathIsWithin, Snowflake, toError } from "@oh-my-pi/pi-utils";
 import { AgentRegistry, MAIN_AGENT_ID } from "../../registry/agent-registry";
+import { readSessionHeaderId } from "../../session/session-loader";
 import { clearPluginRootsAndCaches, resolveActiveProjectRegistryPath } from "../../discovery/helpers";
 import {
 	type ExtensionAskDialogQuestion,
@@ -266,6 +267,20 @@ export interface RpcServerReadyContext {
 		options: { detachesRun: boolean },
 	) => Promise<T>;
 }
+export interface RpcSessionClaim {
+	ok: true;
+	commit(): void;
+	rollback(): void;
+}
+
+export interface RpcSessionRefusal {
+	ok: false;
+	holder?: { instanceId: string; sessionId: string };
+}
+
+export interface RpcSessionGuard {
+	claim(targetSessionFile: string): Promise<RpcSessionClaim | RpcSessionRefusal>;
+}
 
 export interface RpcServeOptions {
 	subagentEventBus?: EventBus;
@@ -294,6 +309,8 @@ export interface RpcServeOptions {
 	ownsSession?: boolean;
 	/** The session's MCP manager, so `/mcp` builtins resolve and reconnect live servers. */
 	mcpManager?: MCPManager;
+	/** Process-owned goal controller (headless RPC host); created per-connection when omitted. */
+	goalController?: RpcGoalController;
 	/**
 	 * Catalog hash the client already holds (socket auth line); a match skips the
 	 * connect-time `available_commands_update` push. Later changes are always pushed.
@@ -305,6 +322,7 @@ export interface RpcServeOptions {
 	 * this connection's EOF; the owner decides their lifetime.
 	 */
 	sharedExtensionRequests?: Map<string, PendingExtensionRequest>;
+	sessionGuard?: RpcSessionGuard;
 }
 
 export interface RpcModeOptions {
@@ -378,11 +396,10 @@ export type RpcQueueModeCommand = Extract<
 >;
 
 export type RpcSessionChangeResult =
-	| { type: "new_session"; data: { cancelled: boolean } }
-	| { type: "switch_session"; data: { cancelled: boolean } }
+	| { type: "new_session"; data: { cancelled: boolean; movedTo?: { instanceId: string; sessionId: string } } }
+	| { type: "switch_session"; data: { cancelled: boolean; movedTo?: { instanceId: string; sessionId: string } } }
 	| { type: "branch"; data: { text: string; cancelled: boolean } }
-	| { type: "fork"; data: { cancelled: boolean } };
-
+	| { type: "fork"; data: { cancelled: boolean; movedTo?: { instanceId: string; sessionId: string } } };
 export type RpcSessionChangeSession = Pick<AgentSession, "newSession" | "switchSession" | "branch" | "fork">;
 
 export type RpcSkillCommandSession = Pick<
@@ -1134,14 +1151,45 @@ export async function openRpcSession(
 	target: RpcOpenSessionTarget,
 	subagentRegistry?: RpcSubagentResetRegistry,
 	model?: Model,
+	sessionGuard?: RpcSessionGuard,
 ): Promise<RpcOpenSessionResult> {
 	const { resume, alreadyOpen } = target;
 	let cancelled = false;
 	if (!alreadyOpen) {
-		cancelled = resume
-			? !(await session.switchSession(resume, model ? { model } : undefined))
-			: !(await session.newSession(target.fresh));
-		if (!cancelled) subagentRegistry?.clear();
+		let claim: RpcSessionClaim | undefined;
+		if (sessionGuard && resume) {
+			const targetId = await readSessionHeaderId(resume);
+			if (!targetId || targetId !== session.sessionId) {
+				const claimResult = await sessionGuard.claim(resume);
+				if (!claimResult.ok) {
+					if (!claimResult.holder) {
+						throw new Error("Session is already held by another host (session_hosted)");
+					}
+					return {
+						cancelled: true,
+						resumed: false,
+						sessionId: session.sessionId,
+						sessionFile: session.sessionFile,
+						movedTo: claimResult.holder,
+					};
+				}
+				claim = claimResult;
+			}
+		}
+		try {
+			cancelled = resume
+				? !(await session.switchSession(resume, model ? { model } : undefined))
+				: !(await session.newSession(target.fresh));
+			if (!cancelled) {
+				subagentRegistry?.clear();
+				claim?.commit();
+			} else {
+				claim?.rollback();
+			}
+		} catch (err) {
+			claim?.rollback();
+			throw err;
+		}
 	}
 	// A resumed session is bound to the model by the switch; an already-open or
 	// fresh one selects it as `set_model` would.
@@ -1153,7 +1201,6 @@ export async function openRpcSession(
 		sessionFile: session.sessionFile,
 	};
 }
-
 type RpcModelLookupSession = Pick<AgentSession, "getAvailableModels" | "modelRegistry">;
 
 /**
@@ -1838,9 +1885,11 @@ export function serveRpc(session: AgentSession, transport: RpcTransport, options
 	const wordPredictor = new RpcWordPredictor();
 	const btw = new RpcBtwController(session, output);
 	// A continuation abandoned while waiting leaves nothing to end the activity stretch: re-check settlement.
-	const goalController = new RpcGoalController(session, () => void settleWatcher.check(), {
-		ownsSession: options.ownsSession,
-	});
+	const goalController =
+		options.goalController ??
+		new RpcGoalController(session, () => void settleWatcher.check(), {
+			ownsSession: options.ownsSession,
+		});
 	// A scheduled or held goal turn will start a turn: every settle report treats it as busy,
 	// and any report of "not settled" for that reason is later closed by `session_settled`.
 	const goalTurnScheduled = watchedScheduledTurnProbe(
@@ -2132,7 +2181,12 @@ export function serveRpc(session: AgentSession, transport: RpcTransport, options
 		sessionEvents.forward(event);
 		// Before the prompt-result and settle reports: a goal continuation decided at this
 		// agent_end is scheduled (and reported as pending) before either reads settlement.
-		goalController.observe(event);
+		// agent_end is scheduled (and reported as pending) before either reads settlement.
+		// When the host shares one goalController across connections, the host subscribes once;
+		// per-connection serveRpc only observes if goalController was created locally.
+		if (!options.goalController) {
+			goalController.observe(event);
+		}
 		promptResults.observe(event);
 		settleWatcher.observe(event);
 	});
@@ -2513,6 +2567,28 @@ export function serveRpc(session: AgentSession, transport: RpcTransport, options
 					command.type === "switch_session"
 						? { ...command, sessionPath: await resolveRpcSessionPath(session.sessionManager, command) }
 						: command;
+				let claim: RpcSessionClaim | undefined;
+				if (change.type === "switch_session" && options.sessionGuard) {
+					const targetId = await readSessionHeaderId(change.sessionPath);
+					if (!targetId || targetId !== session.sessionId) {
+						const claimResult = await options.sessionGuard.claim(change.sessionPath);
+						if (!claimResult.ok) {
+							if (!claimResult.holder) {
+								return errorResponse(
+									id,
+									command.type,
+									"Session is already held by another host",
+									"session_hosted",
+								);
+							}
+							return success(id, command.type, {
+								cancelled: true,
+								movedTo: claimResult.holder,
+							});
+						}
+						claim = claimResult;
+					}
+				}
 				if (command.type === "new_session" && command.sessionId !== undefined) {
 					await session.sessionManager.assertSessionIdAvailable(command.sessionId);
 				}
@@ -2523,7 +2599,13 @@ export function serveRpc(session: AgentSession, transport: RpcTransport, options
 				let result: RpcSessionChangeResult | undefined;
 				try {
 					result = await handleRpcSessionChange(session, change, subagentRegistry, requestedModel);
+					if (result?.data.cancelled) {
+						claim?.rollback();
+					} else {
+						claim?.commit();
+					}
 				} catch (err) {
+					claim?.rollback();
 					// fork() refuses when work started while its transition awaited.
 					if (err instanceof SessionBusyError) return errorResponse(id, command.type, err.message, "session_busy");
 					throw err;
@@ -2631,7 +2713,7 @@ export function serveRpc(session: AgentSession, transport: RpcTransport, options
 				await goalController.beginSessionChange();
 				let result: RpcOpenSessionResult | undefined;
 				try {
-					result = await openRpcSession(session, target, subagentRegistry, requestedModel);
+					result = await openRpcSession(session, target, subagentRegistry, requestedModel, options.sessionGuard);
 				} finally {
 					// Opening the session that is already open leaves a live run going (see below).
 					await goalController.endSessionChange({ detachedRun: session.sessionFile !== fileBeforeOpen });

@@ -36,6 +36,7 @@ import type {
 	RpcBtwRecordFrame,
 	RpcAvailableSlashCommand,
 	RpcDictationFrame,
+	RpcCancellationResult,
 	RpcServerCommand,
 	RpcExtensionUIRequest,
 	RpcExtensionUIResponse,
@@ -856,7 +857,7 @@ export class RpcClient {
 	 * @returns Object with `cancelled: true` if an extension cancelled the new session
 	 * @throws when `sessionId` is not a lowercase UUID or another session carries it
 	 */
-	async newSession(options?: { parentSession?: string; sessionId?: string }): Promise<{ cancelled: boolean }> {
+	async newSession(options?: { parentSession?: string; sessionId?: string }): Promise<RpcCancellationResult> {
 		const response = await this.#send({ type: "new_session", ...options });
 		return this.#getData(response);
 	}
@@ -1269,7 +1270,7 @@ export class RpcClient {
 	async switchSession(
 		target: { sessionPath: string } | { sessionId: string },
 		model?: { provider: string; modelId: string },
-	): Promise<{ cancelled: boolean }> {
+	): Promise<RpcCancellationResult> {
 		const response = await this.#send({ type: "switch_session", ...target, ...model });
 		return this.#getData(response);
 	}
@@ -1297,7 +1298,7 @@ export class RpcClient {
 	 * `entryId`, or the whole session when omitted.
 	 * @returns Object with `cancelled: true` if an extension cancelled the fork
 	 */
-	async fork(entryId?: string): Promise<{ cancelled: boolean }> {
+	async fork(entryId?: string): Promise<RpcCancellationResult> {
 		const response = await this.#send({ type: "fork", entryId });
 		return this.#getData(response);
 	}
