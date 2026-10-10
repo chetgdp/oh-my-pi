@@ -1898,7 +1898,10 @@ export async function runRootCommand(
 		);
 		createAuthStorageSettingsSync(settingsInstance, authStorage, modelRegistry);
 		if (parsedArgs.noPty || parsedArgs.mode === "rpc-ui") Bun.env.PI_NO_PTY = "1";
-		if (parsedArgs.noTitle || isRpcMode(parsedArgs.mode) || parsedArgs.mode === "acp") Bun.env.PI_NO_TITLE = "1";
+		// Headless hosts (`omp host start`) keep titles: they back webgui sessions.
+		const isHostRun = parsedArgs.mode === "rpc" && getRpcHostRun() !== undefined;
+		if (parsedArgs.noTitle || (isRpcMode(parsedArgs.mode) && !isHostRun) || parsedArgs.mode === "acp")
+			Bun.env.PI_NO_TITLE = "1";
 
 		logger.time("initializeWithSettings", initializeWithSettings, settingsInstance);
 
@@ -2203,7 +2206,8 @@ export async function runRootCommand(
 				allowSessionModelFallback: isInteractive,
 				settingsApproval: isInteractive,
 				tuiTranscript: isInteractive,
-				autoTitle: isInteractive,
+				// Headless hosts back webgui sessions, which have an operator but no TUI.
+				autoTitle: isInteractive || hostRun !== undefined,
 				deferHintCompression: isInteractive,
 				settings: settingsInstance,
 				telemetry: startupTelemetry,
