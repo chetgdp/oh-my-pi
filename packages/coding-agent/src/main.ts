@@ -2199,7 +2199,7 @@ export async function runRootCommand(
 				startupWarning,
 				hydrateLaunchModelCaches,
 			);
-			return Object.assign(options, {
+			Object.assign(options, {
 				authStorage,
 				modelRegistry,
 				hasUI: isInteractive || mode === "rpc-ui",
@@ -2214,6 +2214,9 @@ export async function runRootCommand(
 				topLevelExtensions: startupTopLevelExtensions,
 				onPrewalkWarning: startupWarning,
 			});
+			// Host dialogs reach whichever client drives the session, so `ask` has a human.
+			if (hostRun !== undefined) options.interactivePrompts = true;
+			return options;
 		};
 		let sessionOptions = await buildStartupSessionOptions(sessionManager);
 		const marketplaceAutoUpdateOptions: MarketplaceAutoUpdateOptions = {
