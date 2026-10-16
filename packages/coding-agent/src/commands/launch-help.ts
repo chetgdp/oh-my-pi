@@ -118,6 +118,9 @@ export const launchHelp = {
 			description:
 				"Print mode: before exiting, wait for this run's background jobs and wake the session with each result, even when async.printWake is off; no time limit unless --max-time is set",
 		}),
+		omem: Flags.boolean({
+			description: "omem memory mode: one global chat, fresh request per message built from a summary view",
+		}),
 		"external-thinking": Flags.boolean({
 			description:
 				"Use a private scratchpad while disabling supported GPT, Claude, and Gemini reasoning (at your own risk: providers have flagged this request shape as abuse)",

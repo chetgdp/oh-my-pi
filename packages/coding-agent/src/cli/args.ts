@@ -35,6 +35,7 @@ export interface Args extends TableFlagFields {
 	maxCost?: number;
 	thinking?: ConfiguredThinkingLevel;
 	serviceTier?: ServiceTierOpenAISettingValue;
+
 	resume?: string | true;
 	/** `--restore`: resume the session {@link resume} names, then go on with what its last process left unfinished. */
 	restore?: boolean;

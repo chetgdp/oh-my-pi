@@ -547,6 +547,8 @@ export interface SessionMaintenanceHost {
 	goalModeState(): GoalModeState | undefined;
 	planReferencePath(): string;
 	nonMessageTokenSource(): NonMessageTokenSource;
+	/** omem mode: the request context is rebuilt per message, so transcript compaction never runs. */
+	omemActive?(): boolean;
 	hasExperimentalContextRolloverTools(): boolean;
 	takeExperimentalContextRolloverRequest(context: AgentTurnEndContext | undefined): boolean;
 	queueExperimentalContextNotesReminder(prompt: string): void;
@@ -829,6 +831,8 @@ export class SessionMaintenance {
 	 */
 	get #compactionSettings(): CompactionSettings {
 		const settings = resolveModelCompactionSettings(this.#host.settings, this.#model);
+		// omem owns the context window: compaction never runs.
+		if (this.#host.omemActive?.() === true) return { ...settings, enabled: false };
 		const order = resolveCompactionMethodOrder(settings.methodOrder);
 		const model = this.#model;
 		if (!model || !order.includes("remote")) return settings;
@@ -7595,6 +7599,7 @@ export class SessionMaintenance {
 	/** Whether automatic maintenance has an enabled method to run. */
 	get autoCompactionEnabled(): boolean {
 		return (
+			this.#host.omemActive?.() !== true &&
 			cfgCompactionEnabled.get(this.#host.settings) &&
 			resolveCompactionMethodOrder(cfgCompactionMethodOrder.get(this.#host.settings)).length > 0
 		);

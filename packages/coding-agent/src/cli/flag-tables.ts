@@ -97,6 +97,7 @@ const BOOLEAN_FIELDS = {
 	"--advisor": "advisor",
 	/** Print mode: wake the session with background-job results before exiting, even when `async.printWake` is off. */
 	"--wait-async": "waitAsync",
+	"--omem": "omem",
 	"--external-thinking": "externalThinking",
 	"--prewalk": "prewalk",
 	"--no-prewalk": "noPrewalk",
