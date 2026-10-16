@@ -375,7 +375,7 @@ Cursor `oauth` · GitHub Copilot `oauth` · GitLab Duo · Devin `oauth` · Kiro 
 
 OpenAI-compatible `/v1/models`. Local instances skip the key.
 
-Ollama `local` · Ollama Cloud · LM Studio `local` · llama.cpp `local` · vLLM `local` · LiteLLM · Bifrost
+Ollama `local` · Ollama Cloud · LM Studio `local` · llama.cpp `local` · Actual `local` · Actual relay · vLLM `local` · LiteLLM · Bifrost
 
 ### Custom OpenAI-compatible providers
 
