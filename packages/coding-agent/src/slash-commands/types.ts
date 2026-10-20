@@ -127,6 +127,11 @@ export interface SlashCommandSpec extends BuiltinSlashCommand {
 	acpDescription?: string;
 	/** ACP-specific override for the advertised input hint. */
 	acpInputHint?: string;
+	/**
+	 * RPC (webgui) dispatches the text handler; ACP neither advertises nor runs
+	 * it, because the ACP editor owns the session.
+	 */
+	rpcOnly?: boolean;
 	/** Text/ACP-mode handler; the TUI adapts it when no `handleTui` is provided. */
 	handle?: SlashCommandHandler<SlashCommandRuntime>;
 	/** TUI-only handler that supersedes `handle` (selectors, wizards, dashboards). */
