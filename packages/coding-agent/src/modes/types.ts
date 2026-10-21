@@ -13,6 +13,7 @@ import type { ModelSpeed } from "../config/service-tier";
 import type { KeybindingsManager } from "../config/keybindings/keybindings";
 import type { SpaceHoldHandler } from "../config/keybindings/space-hold";
 import type { RpcServeFn } from "./rpc/rpc-socket";
+import type { RpcServeController } from "./rpc/rpc-serve-controller";
 import type { RpcPlanReviewAction } from "./rpc/rpc-types";
 import type { Settings } from "../config/settings";
 import type { AiuTotals } from "../session/aiu-billing";
@@ -634,6 +635,8 @@ export interface InteractiveModeContext {
 	readonly collabGuest?: CollabGuestLink;
 	/** Join (`guest`) or leave (`undefined`) a collab session as a guest. */
 	setCollabGuest(guest: CollabGuestLink | undefined): void;
+	/** RPC socket beside the TUI; its `dialogMirror` reaches attached web/RPC clients. */
+	readonly rpcServeController?: RpcServeController;
 	eventController: EventController;
 	eventBus?: EventBus;
 	/** Root-scoped bus carrying this session tree's `task:subagent:*` frames. */

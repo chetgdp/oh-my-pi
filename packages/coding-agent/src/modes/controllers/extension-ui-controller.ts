@@ -139,6 +139,28 @@ function linkedSignal(parent: AbortSignal | undefined, controller: AbortControll
 	return parent ? AbortSignal.any([parent, controller.signal]) : controller.signal;
 }
 
+/** Answers collab-shaped select/editor requests: a collab host, or attached RPC clients via {@link rpcGuestChannel}. */
+type GuestUiChannel = Pick<CollabHost, "requestGuestUi">;
+
+/** An attached RPC client's answer; a settlement after abort is the race cancelling it, not an answer. */
+async function mirrorAnswer<T>(signal: AbortSignal, request: Promise<T>): Promise<GuestResult<T>> {
+	const value = await request;
+	return signal.aborted ? { kind: "unavailable" } : { kind: "answered", value };
+}
+
+/** Collab-shaped select/editor requests over an RPC UI context; a settlement after abort is `unavailable`. */
+function rpcGuestChannel(ui: ExtensionUIContext): GuestUiChannel {
+	return {
+		requestGuestUi: async (request, signal) => {
+			const value =
+				request.kind === "select"
+					? await ui.select(request.title, request.options, { signal, initialIndex: request.initialIndex })
+					: await ui.editor(request.title, request.prefill, { signal });
+			return signal?.aborted ? { kind: "unavailable" } : { kind: "answered", value };
+		},
+	};
+}
+
 function toWireSelectOptions(options: ExtensionUISelectItem[]): CollabUiSelectItem[] {
 	return options.map(option =>
 		typeof option === "string"
@@ -264,8 +286,8 @@ export class ExtensionUiController {
 			timeoutStartsOnPresentation: true,
 			supportsEditor: true,
 			select: (title, options, dialogOptions) => this.showCollabAwareSelector(title, options, dialogOptions),
-			confirm: (title, message, dialogOptions) => this.showHookConfirm(title, message, dialogOptions),
-			input: (title, placeholder, dialogOptions) => this.showHookInput(title, placeholder, dialogOptions),
+			confirm: (title, message, dialogOptions) => this.showMirroredConfirm(title, message, dialogOptions),
+			input: (title, placeholder, dialogOptions) => this.showMirroredInput(title, placeholder, dialogOptions),
 			askDialog: (questions, dialogOptions) => this.showAskDialog(questions, dialogOptions),
 			formDialog: (html, dialogOptions) => this.showFormDialog(html, dialogOptions),
 			declinableFormDialog: (html, dialogOptions) => this.showDeclinableFormDialog(html, dialogOptions),
@@ -597,6 +619,35 @@ export class ExtensionUiController {
 		);
 	}
 
+	/** Confirm in the TUI, mirrored to attached RPC clients; first answer wins. */
+	async showMirroredConfirm(
+		title: string,
+		message: string,
+		dialogOptions?: ExtensionUIDialogOptions,
+	): Promise<boolean> {
+		const answer = await this.#raceGuest(
+			dialogOptions?.signal,
+			signal => this.showHookConfirm(title, message, { ...dialogOptions, signal }),
+			undefined,
+			(ui, signal) => mirrorAnswer(signal, ui.confirm(title, message, { signal })),
+		);
+		return answer ?? false;
+	}
+
+	/** Input in the TUI, mirrored to attached RPC clients; first answer wins. */
+	showMirroredInput(
+		title: string,
+		placeholder?: string,
+		dialogOptions?: ExtensionUIDialogOptions,
+	): Promise<string | undefined> {
+		return this.#raceGuest(
+			dialogOptions?.signal,
+			signal => this.showHookInput(title, placeholder, { ...dialogOptions, signal }),
+			undefined,
+			(ui, signal) => mirrorAnswer(signal, ui.input(title, placeholder, { signal })),
+		);
+	}
+
 	/**
 	 * The tool-approval prompt in the composer's place (compact, the expand key shows the full one);
 	 * a collab guest answers it as a select with the same choices ({@link approvalChoiceLabels}). The
@@ -726,6 +777,12 @@ export class ExtensionUiController {
 			dialogOptions?.signal,
 			signal => this.#showLocalAskDialog(normalized, signal, dialogOptions),
 			(host, signal) => this.#runGuestAskDialog(host, normalized, signal),
+			(ui, signal) => {
+				// The rich dialog when every attached client opted in, else the per-question flow.
+				const rich = ui.askDialog;
+				if (!rich) return this.#runGuestAskDialog(rpcGuestChannel(ui), normalized, signal);
+				return mirrorAnswer(signal, rich(normalized, { signal }));
+			},
 		);
 	}
 
@@ -764,48 +821,63 @@ export class ExtensionUiController {
 					? this.#showLocalSwipeDeck(form, signal, dialogOptions)
 					: this.#showLocalFormDialog(form, signal, dialogOptions, declinable),
 			(host, signal) => this.#runGuestForm(host, form, signal),
+			(ui, signal) => this.#runGuestForm(rpcGuestChannel(ui), form, signal),
 		);
 	}
 
 	/**
-	 * Race a local dialog against its collab-guest mirror: the first answer (a guest cancel included)
-	 * wins and aborts the other side. A guest `unavailable` is not an answer: the local dialog (the
-	 * host user may be mid-keystroke in it) keeps running and its result is returned.
+	 * Race a local dialog against its remote mirrors (a collab guest, attached `rpc.serve` clients):
+	 * the first answer (a guest cancel included) wins and aborts every other side. A remote
+	 * `unavailable` is not an answer: the local dialog (the host user may be mid-keystroke in it)
+	 * keeps running and its result is returned.
 	 */
 	async #raceGuest<T>(
 		signal: AbortSignal | undefined,
 		local: (signal: AbortSignal | undefined) => Promise<T | undefined>,
-		remote: (host: CollabHost, signal: AbortSignal) => Promise<GuestResult<T | undefined>> | null,
+		remote: ((host: CollabHost, signal: AbortSignal) => Promise<GuestResult<T | undefined>> | null) | undefined,
+		mirror?: (ui: ExtensionUIContext, signal: AbortSignal) => Promise<GuestResult<T | undefined>> | null,
 	): Promise<T | undefined> {
 		const host = this.ctx.collabHost;
+		const ui = mirror ? this.ctx.rpcServeController?.dialogMirror : undefined;
 		const remoteAbort = new AbortController();
-		const remoteResult = host ? remote(host, linkedSignal(signal, remoteAbort)) : null;
-		if (!remoteResult) return local(signal);
+		const remoteSignal = linkedSignal(signal, remoteAbort);
+		const remotes: Promise<GuestResult<T | undefined>>[] = [];
+		const fromHost = host && remote ? remote(host, remoteSignal) : null;
+		if (fromHost) remotes.push(fromHost);
+		const fromMirror = ui && mirror ? mirror(ui, remoteSignal) : null;
+		if (fromMirror) remotes.push(fromMirror);
+		if (remotes.length === 0) return local(signal);
 		const localAbort = new AbortController();
 		const localWinner = local(linkedSignal(signal, localAbort)).then(value => ({ remote: false, value }));
 		const winner = await Promise.race([
 			localWinner,
-			remoteResult.then(result =>
-				result.kind === "unavailable"
-					? localWinner
-					: {
-							remote: true,
-							value: result.kind === "answered" ? result.value : undefined,
-						},
+			...remotes.map(result =>
+				result.then(outcome =>
+					outcome.kind === "unavailable"
+						? localWinner
+						: {
+								remote: true,
+								value: outcome.kind === "answered" ? outcome.value : undefined,
+							},
+				),
 			),
 		]);
-		(winner.remote ? localAbort : remoteAbort).abort();
+		if (winner.remote) localAbort.abort();
+		remoteAbort.abort();
 		return winner.value;
 	}
 
-	/** Race a single local prompt against the same prompt mirrored to collab guests. */
+	/** Race a single local prompt against the same prompt mirrored to collab guests and attached RPC clients. */
 	#raceCollabDialog(
 		request: CollabUiRequestDraft,
 		signal: AbortSignal | undefined,
 		local: (signal: AbortSignal | undefined) => Promise<string | undefined>,
 	): Promise<string | undefined> {
-		return this.#raceGuest(signal, local, (host, remoteSignal) =>
-			host.requestGuestUi(request, remoteSignal, { retainOnReconnect: true }),
+		return this.#raceGuest(
+			signal,
+			local,
+			(host, remoteSignal) => host.requestGuestUi(request, remoteSignal, { retainOnReconnect: true }),
+			(ui, remoteSignal) => rpcGuestChannel(ui).requestGuestUi(request, remoteSignal),
 		);
 	}
 
@@ -1078,7 +1150,7 @@ export class ExtensionUiController {
 	 * with the reason when an answer breaks a rule.
 	 */
 	async #runGuestForm(
-		host: CollabHost,
+		host: GuestUiChannel,
 		form: HtmlForm,
 		signal: AbortSignal,
 	): Promise<GuestResult<ExtensionFormDialogResult>> {
@@ -1105,7 +1177,7 @@ export class ExtensionUiController {
 
 	/** A guest's verdict on a card: `true`/`false` for its two sides, nothing for Skip. */
 	async #runGuestCard(
-		host: CollabHost,
+		host: GuestUiChannel,
 		card: SwipeCard,
 		question: string,
 		signal: AbortSignal,
@@ -1134,7 +1206,7 @@ export class ExtensionUiController {
 
 	/** A choice group as a guest select: radios pick one (or a typed Other); checkboxes toggle until Next. */
 	async #runGuestFormChoice(
-		host: CollabHost,
+		host: GuestUiChannel,
 		field: ChoiceField,
 		question: string,
 		signal: AbortSignal,
@@ -1213,7 +1285,7 @@ export class ExtensionUiController {
 	}
 
 	async #runGuestFormText(
-		host: CollabHost,
+		host: GuestUiChannel,
 		field: TextField,
 		question: string,
 		signal: AbortSignal,
@@ -1372,7 +1444,7 @@ export class ExtensionUiController {
 	}
 
 	async #runGuestAskDialog(
-		host: CollabHost,
+		host: GuestUiChannel,
 		questions: ExtensionAskDialogQuestion[],
 		signal: AbortSignal,
 	): Promise<GuestResult<ExtensionAskDialogResult>> {
@@ -1387,7 +1459,7 @@ export class ExtensionUiController {
 	}
 
 	async #runGuestAskQuestion(
-		host: CollabHost,
+		host: GuestUiChannel,
 		question: ExtensionAskDialogQuestion,
 		signal: AbortSignal,
 	): Promise<GuestResult<ExtensionAskDialogResultItem | "chat">> {
@@ -1477,7 +1549,7 @@ export class ExtensionUiController {
 	}
 
 	async #requestGuestUiString(
-		host: CollabHost,
+		host: GuestUiChannel,
 		request: CollabUiRequestDraft,
 		signal: AbortSignal,
 	): Promise<GuestResult<string>> {
