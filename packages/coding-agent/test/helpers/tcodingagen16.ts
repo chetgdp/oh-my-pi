@@ -165,6 +165,7 @@ export function createInputContext<C extends object = object, S extends object =
 			getLeafId: () => null,
 			getCwd: () => process.cwd(),
 			flushSync: vi.fn(),
+			setVoiceChannel: vi.fn(),
 			putBlob: async () => ({ hash: "h", path: "/tmp/h.png", displayPath: "/tmp/h.png" }),
 		} as Record<string, unknown>,
 		keybindings,

@@ -1450,6 +1450,8 @@ export class InputController {
 			const hasPendingImages = Boolean(inputImages?.length);
 			// The user is at the keyboard: peers this instance is talking to get a fresh wake budget.
 			if (text || hasPendingImages || richText?.length) agentMesh()?.noteUserInput();
+			// Last prompt origin wins: local typing reclaims speech from a remote tab.
+			if (text || hasPendingImages || richText?.length) this.ctx.sessionManager.setVoiceChannel(undefined);
 			if (
 				(!isSettingsInitialized() || cfgEmojiAutocomplete.get(settings)) &&
 				text &&
