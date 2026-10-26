@@ -1372,7 +1372,7 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 				command: run.sanitizeOutput?.(run.command) ?? run.command,
 				...shellProcessCommand({ command: run.command, source, cwd: run.urlCwd }),
 				cwd: run.hostCwd,
-				env: { ...seed.env, ...run.sessionEnv },
+				env: { ...seed.env, ...run.sessionEnv, ...this.#voiceEnv() },
 				timeoutMs: run.timeoutMs,
 				signal: run.signal,
 				allocateArtifact: this.session.allocateOutputArtifact,
@@ -1392,6 +1392,12 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 			board.entry?.dispose();
 			if (source !== undefined) await fs.promises.rm(source, { force: true });
 		}
+	}
+
+	/** Read per command so a client's channel change applies to the next command, never to the session shell. */
+	#voiceEnv(): Record<string, string> | undefined {
+		const channel = this.session.getVoiceChannel?.();
+		return channel ? { WREN_CHANNEL: channel } : undefined;
 	}
 
 	/** Service launch mode: live `launch.enabled` while `bash` itself is an active tool. */
@@ -1821,7 +1827,7 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 				try {
 					const result = await executeBash(options.command, {
 						cwd: options.commandCwd,
-						env: options.sessionEnv,
+						env: { ...options.sessionEnv, ...this.#voiceEnv() },
 						minimize: !nativeShapingOff(this.session),
 						// A call that starts in the foreground runs in the session's
 						// persistent shell, like the direct path, so its variables,
@@ -2433,7 +2439,7 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 					),
 					commandCwd,
 					{
-						callerEnv: sessionEnv,
+						callerEnv: { ...sessionEnv, ...this.#voiceEnv() },
 						signal,
 						timeoutMs: cfgBashDirenvLoadTimeoutMs.get(this.session.settings),
 						callerTimeoutMs: timeoutMs,
@@ -2776,7 +2782,7 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 				// command here so the unset prefix is not applied twice.
 				await executeBash(command, {
 					cwd: commandCwd,
-					env: sessionEnv,
+					env: { ...sessionEnv, ...this.#voiceEnv() },
 					sessionKey: sessionId,
 					minimize: !nativeShapingOff(this.session),
 					isSessionCurrent: () => (this.session.getSessionId?.() ?? undefined) === sessionId,
