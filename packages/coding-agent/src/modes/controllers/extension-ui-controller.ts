@@ -789,8 +789,9 @@ export class ExtensionUiController {
 	/**
 	 * An agent-written HTML form in the composer's place: a `<booldeck>` deck as a stack of cards
 	 * ({@link SwipeDeckDialog}), any other form whole ({@link HtmlFormDialog}). A collab guest answers
-	 * it field by field — a select per choice group and per card, an editor per text field — and the
-	 * first side to finish wins, as {@link showAskDialog}.
+	 * it field by field — a select per choice group and per card, an editor per text field —
+	 * attached RPC clients get the whole form when their context offers it, and the first side
+	 * to finish wins, as {@link showAskDialog}.
 	 */
 	async showFormDialog(
 		html: string,
@@ -821,7 +822,12 @@ export class ExtensionUiController {
 					? this.#showLocalSwipeDeck(form, signal, dialogOptions)
 					: this.#showLocalFormDialog(form, signal, dialogOptions, declinable),
 			(host, signal) => this.#runGuestForm(host, form, signal),
-			(ui, signal) => this.#runGuestForm(rpcGuestChannel(ui), form, signal),
+			(ui, signal) => {
+				// Attached RPC clients get the whole form when their context offers it, else field by field.
+				const rich = ui.formDialog;
+				if (!rich) return this.#runGuestForm(rpcGuestChannel(ui), form, signal);
+				return mirrorAnswer(signal, rich(html, { signal }));
+			},
 		);
 	}
 
