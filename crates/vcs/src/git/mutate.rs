@@ -1369,33 +1369,71 @@ fn run_commit_hook(
 		stdout:    String::new(),
 		stderr:    err.to_string(),
 	};
-	super::cli::detach_from_terminal(&mut command);
+	let mut env: Vec<(&str, &OsStr)> = Vec::new();
 	if let Some(index_path) = &options.index_path {
-		command.env("GIT_INDEX_FILE", index_path);
+		env.push(("GIT_INDEX_FILE", index_path.as_os_str()));
 	}
 	if let Some(session) = &options.hook_session {
-		command
-			.env("PI_SESSION_ID", &session.session_id)
-			.env("PI_SESSION_FILE", &session.session_file)
-			.env("PI_TOOL_CALL_ID", &session.tool_call_id)
-			.envs(SESSION_HOOK_ENV);
+		env.extend([
+			("PI_SESSION_ID", OsStr::new(&session.session_id)),
+			("PI_SESSION_FILE", OsStr::new(&session.session_file)),
+			("PI_TOOL_CALL_ID", OsStr::new(&session.tool_call_id)),
+		]);
+		env.extend(SESSION_HOOK_ENV.map(|(key, value)| (key, OsStr::new(value))));
 	}
+	env.extend([
+		("GIT_DIR", repository.info().git_dir.as_os_str()),
+		("GIT_WORK_TREE", repository.root().as_os_str()),
+		("GIT_TERMINAL_PROMPT", OsStr::new("0")),
+	]);
 	let (mut reader, writer) = io::pipe().map_err(io_failed)?;
 	let stderr = writer.try_clone().map_err(io_failed)?;
-	let mut child = command
-		.args(args)
-		.current_dir(repository.root())
-		.env("GIT_DIR", &repository.info().git_dir)
-		.env("GIT_WORK_TREE", repository.root())
-		.env("GIT_TERMINAL_PROMPT", "0")
-		.stdin(Stdio::null())
-		.stdout(writer)
-		.stderr(stderr)
-		.spawn()
-		.map_err(io_failed)?;
-	// `command` holds the parent's write ends; the read below sees EOF only
-	// once they are closed.
-	drop(command);
+	// `posix_spawn` where it can express the hook: std would fork to `setsid`
+	// here, stalling every other host thread on macOS.
+	#[cfg(any(target_os = "macos", target_os = "linux"))]
+	let spawned = {
+		use std::os::fd::AsRawFd;
+		let program = command.get_program().to_owned();
+		let argv: Vec<&OsStr> = command.get_args().chain(args.iter().copied()).collect();
+		let extra: Vec<(&str, &OsStr)> = command
+			.get_envs()
+			.filter_map(|(key, value)| Some((key.to_str()?, value?)))
+			.chain(env.iter().copied())
+			.collect();
+		let stdin = fs::File::open("/dev/null").map_err(io_failed)?;
+		let mut posix =
+			super::cli::detached_command(&program, &argv, repository.root(), &extra, false);
+		posix
+			.fd(stdin.as_raw_fd(), 0)
+			.fd(writer.as_raw_fd(), 1)
+			.fd(stderr.as_raw_fd(), 2);
+		posix.spawn().map_err(io_failed)?
+	};
+	#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+	let spawned: Option<()> = None;
+	let child = match spawned {
+		#[cfg(any(target_os = "macos", target_os = "linux"))]
+		Some(pid) => {
+			drop((writer, stderr));
+			HookChild::Posix(pid)
+		},
+		_ => {
+			super::cli::detach_from_terminal(&mut command);
+			let child = command
+				.args(args)
+				.current_dir(repository.root())
+				.envs(env)
+				.stdin(Stdio::null())
+				.stdout(writer)
+				.stderr(stderr)
+				.spawn()
+				.map_err(io_failed)?;
+			// `command` holds the parent's write ends; the read below sees EOF
+			// only once they are closed.
+			drop(command);
+			HookChild::Std(child)
+		},
+	};
 	let mut output = Vec::new();
 	let read = reader.read_to_end(&mut output);
 	let status = child.wait().map_err(io_failed)?;
@@ -1409,6 +1447,24 @@ fn run_commit_hook(
 		stdout:    String::new(),
 		stderr:    String::from_utf8_lossy_owned(output),
 	})
+}
+
+/// A started commit hook.
+enum HookChild {
+	/// Started by `posix_spawn`; reaped by [`HookChild::wait`].
+	#[cfg(any(target_os = "macos", target_os = "linux"))]
+	Posix(libc::pid_t),
+	Std(std::process::Child),
+}
+
+impl HookChild {
+	fn wait(self) -> io::Result<std::process::ExitStatus> {
+		match self {
+			#[cfg(any(target_os = "macos", target_os = "linux"))]
+			Self::Posix(pid) => omp_spawn::reap(pid),
+			Self::Std(mut child) => child.wait(),
+		}
+	}
 }
 
 /// Give a hook the helper executes itself what git's `setup_path()` exports to

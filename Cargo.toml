@@ -12,6 +12,7 @@ members = [
    "crates/natives",
    "crates/predict",
    "crates/shell",
+   "crates/spawn",
    "crates/vcs",
    "crates/vfs",
    "crates/voice",
@@ -267,6 +268,7 @@ omp-diff = { path = "crates/diff" }
 omp-edit = { path = "crates/edit" }
 omp-iso = { path = "crates/iso" }
 omp-shell = { path = "crates/shell" }
+omp-spawn = { path = "crates/spawn" }
 omp-predict = { path = "crates/predict" }
 omp-voice = { path = "crates/voice" }
 omp-xfs = { path = "crates/xfs" }

@@ -6030,6 +6030,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "omp-spawn"
+version = "19.4.5"
+dependencies = [
+ "libc",
+]
+
+[[package]]
 name = "omp-vcs"
 version = "19.4.5"
 dependencies = [
@@ -6039,6 +6046,7 @@ dependencies = [
  "jj-lib",
  "libc",
  "omp-iso",
+ "omp-spawn",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
