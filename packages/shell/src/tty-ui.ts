@@ -1,7 +1,7 @@
 import { closeSync, openSync, readSync, writeSync } from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { truncateToWidth } from "@oh-my-pi/pi-tui";
+import { truncateToWidth } from "@oh-my-pi/pi-coding-agent/utils/text-width";
 
 // Interactive UI for `?`, drawn on /dev/tty so it works with piped stdin/stdout.
 // Rendering is pure (state -> lines); only the run* functions touch the tty.
