@@ -76,6 +76,8 @@ export interface SessionInfo {
 	lastReply?: string;
 	/** Id of the session whose conversation this one continues in a new file (header `continuationOf`). */
 	continuationOf?: string;
+	/** Session was started in omem memory mode (header `omem`). */
+	omem?: true;
 	created: Date;
 	modified: Date;
 	messageCount: number;
@@ -538,6 +540,7 @@ interface SessionListHeader {
 	forkTrigger?: SessionForkTrigger;
 	branchOf?: string;
 	continuationOf?: string;
+	omem?: true;
 	timestamp?: string;
 }
 
@@ -564,6 +567,7 @@ function sessionListHeaderFromRecord(
 		forkTrigger: parseSessionForkTrigger(record.forkTrigger),
 		branchOf: typeof record.branchOf === "string" ? record.branchOf : undefined,
 		continuationOf: typeof record.continuationOf === "string" ? record.continuationOf : undefined,
+		omem: record.omem === true ? true : undefined,
 		timestamp: typeof record.timestamp === "string" ? record.timestamp : undefined,
 	};
 }
@@ -582,6 +586,7 @@ function parseSessionListHeaderLine(line: string, titleOverride?: string | null)
 		forkTrigger: parseSessionForkTrigger(extractStringProperty(line, "forkTrigger")),
 		branchOf: extractStringProperty(line, "branchOf"),
 		continuationOf: extractStringProperty(line, "continuationOf"),
+		omem: /"omem":true\b/.test(line) ? true : undefined,
 		timestamp: extractStringProperty(line, "timestamp"),
 	};
 }
@@ -783,6 +788,7 @@ async function scanSessionFile(
 			forkTrigger: header.forkTrigger,
 			branchOf: header.branchOf,
 			continuationOf: header.continuationOf,
+			omem: header.omem,
 			created: new Date(header.timestamp ?? ""),
 			modified: mtime,
 			messageCount,
