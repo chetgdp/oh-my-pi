@@ -154,6 +154,7 @@ export const rasterizeSvg = nativeBindings.rasterizeSvg ?? missingNativeExport("
 export const readImageFromClipboard = nativeBindings.readImageFromClipboard ?? missingNativeExport("readImageFromClipboard");
 export const readTextFromClipboard = nativeBindings.readTextFromClipboard ?? missingNativeExport("readTextFromClipboard");
 export const reapChild = nativeBindings.reapChild ?? missingNativeExport("reapChild");
+export const regexSearchTexts = nativeBindings.regexSearchTexts ?? missingNativeExport("regexSearchTexts");
 export const renderHtml = nativeBindings.renderHtml ?? missingNativeExport("renderHtml");
 export const renderMermaidAscii = nativeBindings.renderMermaidAscii ?? missingNativeExport("renderMermaidAscii");
 export const renderSnapcompactPng = nativeBindings.renderSnapcompactPng ?? missingNativeExport("renderSnapcompactPng");

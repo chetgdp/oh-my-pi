@@ -61,6 +61,7 @@ pub mod memory;
 pub mod mermaid;
 mod nonce;
 pub mod oauth_callback;
+pub mod omem_search;
 /// PDF inspection and Markdown conversion.
 pub mod pdf;
 pub mod predict;
