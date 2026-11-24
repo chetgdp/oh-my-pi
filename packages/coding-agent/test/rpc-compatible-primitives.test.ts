@@ -44,6 +44,26 @@ describe("RPC Pi-compatible get_entries slice", () => {
 	test("unknown since fails explicitly", () => {
 		expect(() => selectRpcEntries(chain(1), "e1", "missing")).toThrow("Unknown entries cursor: missing");
 	});
+
+	test("limit keeps the last N entries", () => {
+		expect(selectRpcEntries(chain(3), "e3", undefined, 2).entries.map(entry => entry.id)).toEqual(["e2", "e3"]);
+		expect(selectRpcEntries(chain(3), "e3", undefined, 10).entries.map(entry => entry.id)).toEqual([
+			"e1",
+			"e2",
+			"e3",
+		]);
+	});
+
+	test("limit applies after since", () => {
+		expect(selectRpcEntries(chain(4), "e4", "e1", 2).entries.map(entry => entry.id)).toEqual(["e3", "e4"]);
+		expect(selectRpcEntries(chain(4), "e4", "e3", 5).entries.map(entry => entry.id)).toEqual(["e4"]);
+	});
+
+	test("invalid limit throws", () => {
+		for (const limit of [0, -1, 1.5, Number.NaN]) {
+			expect(() => selectRpcEntries(chain(1), "e1", undefined, limit)).toThrow("Invalid entries limit");
+		}
+	});
 });
 
 describe("RPC durable history (persisted SessionManager)", () => {
@@ -349,9 +369,15 @@ describe("RPC Pi-compatible primitives (live server)", () => {
 			{ type: "definitely_not_a_command", id: "unknown-1" },
 			{ type: "set_session_name", id: "bad-arg", name: "   " },
 			{ type: "get_entries", id: "unknown-since", since: "missing-entry-id" },
+			{ type: "get_entries", id: "bad-limit", limit: 0 },
 		]) {
 			expect(await request(frame)).toMatchObject(failed(frame.id, frame.type));
 		}
+		const oneLimit = await request({ type: "get_entries", id: "one-limit", limit: 1 });
+		expect(oneLimit.success).toBe(true);
+		const oneData = oneLimit.data as { entries: Array<{ id: string }>; leafId: string | null };
+		expect(oneData.entries.length).toBeLessThanOrEqual(1);
+		if (oneData.entries.length === 1) expect(oneData.entries[0]!.id).toBe(oneData.leafId!);
 		// The server reports an uncorrelated parse error and keeps serving later commands.
 		server.sendRaw("this is not json");
 		const parseError = await server.next();

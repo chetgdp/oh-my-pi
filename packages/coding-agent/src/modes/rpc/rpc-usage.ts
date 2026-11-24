@@ -1,5 +1,5 @@
 import type { ResetCreditRedeemOutcome, ResetCreditTarget, UsageReport } from "@oh-my-pi/pi-ai";
-import { collapseSharedUsageReports } from "@oh-my-pi/pi-tui/overlays/usage-display";
+import { collapseSharedUsageReports } from "../../session/usage-display";
 import type { OAuthAccountIdentity, ResetCreditAccountStatus } from "../../session/auth-storage";
 import { reportMatchesActiveAccount } from "../../slash-commands/helpers/active-oauth-account";
 import { describeRedeemOutcome, toResetUsageAccounts } from "../../slash-commands/helpers/reset-usage";
