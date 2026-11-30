@@ -55,6 +55,7 @@ import type { AssistantMessage, ImageContent, Message, TextContent, UserMessage 
 import { copyPerCallContextMessage } from "@oh-my-pi/pi-ai/utils/block-symbols";
 import { isRecord, logger, prompt } from "@oh-my-pi/pi-utils";
 import { COLLAB_PROMPT_MESSAGE_TYPE } from "@oh-my-pi/pi-wire";
+import { HOSTLINK_INCOMING_CUSTOM_TYPE } from "../hostlink/constants";
 import userInterjectionTemplate from "../prompts/steering/user-interjection.md" with { type: "text" };
 import { cleanTinyMessage, formatTitleConversationContext, type TitleConversationTurn } from "../tiny/message-preproc";
 import { stripXdUrlPrefix } from "@oh-my-pi/pi-tui/tools/xd-url";
@@ -1188,15 +1189,16 @@ function convertOne(m: AgentMessage, interruptedNext: boolean): Message[] {
 				const converted = convertMessageToLlm(wrapSteeringUserMessage(m));
 				return converted ? [converted] : [];
 			}
-			// A user-invoked skill is the user's own turn. An agent message is a user turn
-			// authored by that agent: never tool output, never developer or system authority.
-			const ircIncoming = m.customType === "irc:incoming";
-			if (ircIncoming || isUserInvokedSkillPrompt(m)) {
+			// A user-invoked skill is the user's own turn. A peer message, IRC or hostlink,
+			// is a user turn authored by that agent: never developer or system authority.
+			const agentAuthoredIncoming =
+				m.customType === "irc:incoming" || m.customType === HOSTLINK_INCOMING_CUSTOM_TYPE;
+			if (agentAuthoredIncoming || isUserInvokedSkillPrompt(m)) {
 				return [
 					{
 						role: "user",
 						content: customMessageContentToLlmContent(m.content),
-						attribution: ircIncoming ? "agent" : "user",
+						attribution: agentAuthoredIncoming ? "agent" : "user",
 						timestamp: m.timestamp,
 					},
 				];

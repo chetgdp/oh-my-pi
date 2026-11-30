@@ -32,6 +32,7 @@ import { formatModelRoleAlias } from "../config/model-roles";
 import type { Settings } from "../config/settings";
 import { Omem, type OmemCompleteFn, type OmemImage, OmemLockedError, type OmemRef, OmemRefusalError } from "../omem";
 import { byteLength, TEXT_CHARS, WHOLE_BYTES } from "../omem/sizes";
+import { HOSTLINK_INCOMING_CUSTOM_TYPE } from "../hostlink/constants";
 import { OMEM_SESSION_NOTICE_TYPE } from "../omem/session-tools";
 import { resolveReadPath, splitPathAndSelPreferringLiteralSync } from "../tools/path-utils";
 import type { AgentSessionEvent } from "./agent-session-events";
@@ -177,8 +178,11 @@ function turnKey(message: UserMessage | CustomMessage): string {
 	return `${message.timestamp}:${Bun.hash(text).toString(36)}`;
 }
 
+/** Messages from outside this chat that start or join a turn: session notices and host link peer messages. */
 function isSessionNotice(message: AgentMessage): message is CustomMessage {
-	return message.role === "custom" && (message as CustomMessage).customType === OMEM_SESSION_NOTICE_TYPE;
+	if (message.role !== "custom") return false;
+	const type = (message as CustomMessage).customType;
+	return type === OMEM_SESSION_NOTICE_TYPE || type === HOSTLINK_INCOMING_CUSTOM_TYPE;
 }
 
 /**
@@ -334,6 +338,11 @@ export class OmemMode {
 		const prompt = messages[promptIndex] as UserMessage | CustomMessage;
 		let anchorIndex = this.#anchor ? messages.indexOf(this.#anchor) : -1;
 		if (!this.#logged.has(prompt) || anchorIndex === -1 || !this.#viewMessage || !this.#turnMessage) {
+			// Notices queued without a turn (plan mode, after an interrupt) sit before this head; log them
+			// now so the view carries them, or the model never sees them.
+			for (let index = anchorIndex + 1; anchorIndex !== -1 && index < promptIndex; index++) {
+				this.#logNotice(messages[index]);
+			}
 			const key = turnKey(prompt);
 			// A prompt the ledger knows is the same turn continuing after a restart, not a new message.
 			const continuing = this.#turnKeys.has(key);
@@ -398,6 +407,17 @@ export class OmemMode {
 			this.#writeLedger();
 		}
 		return [this.#viewMessage as AgentMessage, this.#turnMessage, ...messages.slice(anchorIndex + 1)];
+	}
+
+	#logNotice(message: AgentMessage): void {
+		if (!isSessionNotice(message) || this.#logged.has(message)) return;
+		this.#logged.add(message);
+		const key = turnKey(message);
+		if (this.#turnKeys.has(key)) return;
+		const logged = this.#logParts(message.content, "\n");
+		if (logged.text) this.omem.append("work", logged.text, logged.images);
+		this.#turnKeys.add(key);
+		this.#writeLedger();
 	}
 
 	/** Tool calls awaiting results, by call id; each is logged with its result, or at turn stop. */
