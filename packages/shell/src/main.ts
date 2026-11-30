@@ -31,6 +31,7 @@ import {
 } from "./pane-state";
 import { readRpcHost } from "@oh-my-pi/pi-coding-agent/modes/rpc/rpc-registry";
 import type { RpcSessionState } from "@oh-my-pi/pi-coding-agent/modes/rpc/rpc-types";
+import type { SessionStats } from "@oh-my-pi/pi-coding-agent/session/agent-session-types";
 import { resolveLiveSession, stopRpcSession } from "@oh-my-pi/pi-coding-agent/modes/rpc/rpc-session-list";
 import { hostKind, hostRow, listLiveHosts, type RpcHostEntry, readLiveHost } from "./registry";
 import { listPastSessions, resolvePastSession, sessionRow } from "./sessions";
@@ -542,6 +543,7 @@ async function runOutput(arg: string | null, deps: MainDeps): Promise<number> {
 }
 
 const STATUS_ID = "status";
+const STATUS_STATS_ID = "shell-stats";
 /** `/status` label column: the longest label (`toolLines`) plus three spaces. */
 const STATUS_LABEL_WIDTH = "toolLines".length + 3;
 
@@ -581,8 +583,9 @@ function statusPrinter(color: boolean) {
 }
 
 /**
- * `/status` (`/st`): shell settings, the pane binding, and one `get_state` of the
- * attached session. Read-only: no turn, no prompt, no picker, no bookmark replay.
+ * `/status` (`/st`): shell settings, the pane binding, and one `get_state` and
+ * `get_session_stats` of the attached session. Read-only: no turn, no prompt, no
+ * picker, no bookmark replay.
  */
 async function runStatus(deps: MainDeps): Promise<number> {
 	const config = await readGlobalConfig(deps.agentDir);
@@ -655,10 +658,18 @@ async function runStatus(deps: MainDeps): Promise<number> {
 				return short.slice(0, slash) + truncateMiddle(short.slice(slash), Math.max(16, room));
 			};
 			deps.printNotice(print.header("session"));
-			const rows = sessionRows(frame.data as Partial<RpcSessionState>, host, shortenPath, shortFile);
-			// An older host answers "Unknown command": the row is omitted.
+			// An older host answers "Unknown command" to either request: the row is omitted.
 			opened.socket.send({ id: APPROVAL_GET_ID, type: "get_approval_mode" });
 			const approval = await opened.socket.response(APPROVAL_GET_ID);
+			opened.socket.send({ id: STATUS_STATS_ID, type: "get_session_stats" });
+			const stats = await opened.socket.response(STATUS_STATS_ID);
+			const rows = sessionRows(
+				frame.data as Partial<RpcSessionState>,
+				host,
+				shortenPath,
+				shortFile,
+				stats?.success === true ? stats.data : null,
+			);
 			const perms = approval?.success === true ? (approval.data as { mode?: unknown; forced?: unknown }) : null;
 			if (typeof perms?.mode === "string") {
 				rows.push(["perms", `${perms.mode}${perms.forced === true ? " (forced by --yolo)" : ""}`]);
@@ -676,6 +687,7 @@ function sessionRows(
 	host: RpcHostEntry,
 	shortenPath: (file: string) => string,
 	shortFile: (file: string) => string,
+	stats: unknown,
 ): Array<[string, string]> {
 	const rows: Array<[string, string]> = [["name", state.sessionName || "(unnamed)"]];
 	const model = state.model ? `${state.model.provider}/${state.model.id}` : "none";
@@ -689,6 +701,8 @@ function sessionRows(
 			? `${usage.tokens.toLocaleString("en-US")} / ${usage.contextWindow.toLocaleString("en-US")} tokens (${Math.round(usage.percent)}%)`
 			: "unknown",
 	]);
+	const usageRows = sessionUsageRows(stats);
+	for (const row of usageRows) rows.push(row);
 	const queued = state.queuedMessageCount ? `, ${state.queuedMessageCount} queued` : "";
 	rows.push(["messages", `${state.messageCount ?? 0}${queued}`]);
 	const tasks = (state.todoPhases ?? []).flatMap(phase => phase.tasks);
@@ -699,6 +713,43 @@ function sessionRows(
 	}
 	const busy = state.isCompacting ? "busy (compacting)" : state.isStreaming ? "busy (running)" : null;
 	rows.push(["state", busy ?? (state.isSettled === false ? "idle, background work pending" : "settled")]);
+	return rows;
+}
+
+/**
+ * `get_session_stats` -> the `tokens` and `cost` rows. Each splits the session by
+ * usage category, then gives the total the host reports. A host that predates
+ * the command sends no stats (no rows); one without `costBreakdown` shows the
+ * dollar total alone, since a provider may bill a lump sum.
+ */
+function sessionUsageRows(stats: unknown): Array<[string, string]> {
+	if (typeof stats !== "object" || stats === null) return [];
+	const data = stats as Partial<SessionStats>;
+	const rows: Array<[string, string]> = [];
+	const tokens = data.tokens;
+	if (tokens !== undefined) {
+		const parts = [`in ${tokens.input.toLocaleString("en-US")}`, `out ${tokens.output.toLocaleString("en-US")}`];
+		const cache = (tokens.cacheRead ?? 0) + (tokens.cacheWrite ?? 0);
+		if (cache > 0) parts.push(`cache ${cache.toLocaleString("en-US")}`);
+		parts.push(`total ${tokens.total.toLocaleString("en-US")}`);
+		rows.push(["tokens", parts.join(" · ")]);
+	}
+	if (typeof data.cost === "number" && Number.isFinite(data.cost)) {
+		const parts: string[] = [];
+		const breakdown = data.costBreakdown;
+		if (breakdown !== undefined) {
+			parts.push(`in $${breakdown.input.toFixed(4)}`, `out $${breakdown.output.toFixed(4)}`);
+			const cache = breakdown.cacheRead + breakdown.cacheWrite;
+			if (cache > 0) parts.push(`cache $${cache.toFixed(4)}`);
+		}
+		parts.push(`total $${data.cost.toFixed(4)}`);
+		if (typeof data.premiumRequests === "number" && data.premiumRequests > 0) {
+			parts.push(`${data.premiumRequests.toLocaleString("en-US")} premium`);
+		}
+		const credits = data.credits?.cost;
+		if (typeof credits === "number" && credits > 0) parts.push(`${credits.toLocaleString("en-US")} credits`);
+		rows.push(["cost", parts.join(" · ")]);
+	}
 	return rows;
 }
 

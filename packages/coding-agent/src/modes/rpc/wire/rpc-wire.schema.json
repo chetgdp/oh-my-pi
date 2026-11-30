@@ -3702,6 +3702,29 @@
 				"unknownCalls"
 			]
 		},
+		"SessionCostBreakdown": {
+			"type": "object",
+			"properties": {
+				"input": {
+					"type": "number"
+				},
+				"output": {
+					"type": "number"
+				},
+				"cacheRead": {
+					"type": "number"
+				},
+				"cacheWrite": {
+					"type": "number"
+				}
+			},
+			"required": [
+				"input",
+				"output",
+				"cacheRead",
+				"cacheWrite"
+			]
+		},
 		"SessionStats": {
 			"type": "object",
 			"properties": {
@@ -3734,6 +3757,10 @@
 				},
 				"sessionFile": {
 					"type": "string"
+				},
+				"costBreakdown": {
+					"$ref": "#/$defs/SessionCostBreakdown",
+					"description": "`cost` split by usage category; a provider that reports only a lump sum leaves the parts at zero."
 				},
 				"credits": {
 					"$ref": "#/$defs/SessionCredits"

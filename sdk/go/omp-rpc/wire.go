@@ -2778,19 +2778,19 @@ type SessionState struct {
 	// The user's thinking selector: `auto` while auto mode picks the effort, else `thinkingLevel`.
 	ConfiguredThinkingLevel *ConfiguredThinkingLevel `json:"configuredThinkingLevel,omitempty"`
 	// Selectors the active model accepts, as omp's thinking selector lists them: `off`, `auto`, then its efforts.
-	ThinkingLevels        []ConfiguredThinkingLevel `json:"thinkingLevels,omitempty"`
-	IsStreaming           bool                      `json:"isStreaming"`
-	IsCompacting          bool                      `json:"isCompacting"`
-	SteeringMode          QueueMode                 `json:"steeringMode"`
-	FollowUpMode          QueueMode                 `json:"followUpMode"`
-	InterruptMode         InterruptMode             `json:"interruptMode"`
-	SessionFile           *string                   `json:"sessionFile,omitempty"`
+	ThinkingLevels []ConfiguredThinkingLevel `json:"thinkingLevels,omitempty"`
+	IsStreaming    bool                      `json:"isStreaming"`
+	IsCompacting   bool                      `json:"isCompacting"`
+	SteeringMode   QueueMode                 `json:"steeringMode"`
+	FollowUpMode   QueueMode                 `json:"followUpMode"`
+	InterruptMode  InterruptMode             `json:"interruptMode"`
+	SessionFile    *string                   `json:"sessionFile,omitempty"`
 	// Id of the newest entry on the active branch; a `get_entries` `since` bookmark.
-	LeafID                *string                   `json:"leafId"`
-	SessionName           *string                   `json:"sessionName,omitempty"`
-	AutoCompactionEnabled bool                      `json:"autoCompactionEnabled"`
-	FastModeEnabled       bool                      `json:"fastModeEnabled"`
-	FastModeActive        bool                      `json:"fastModeActive"`
+	LeafID                *string `json:"leafId"`
+	SessionName           *string `json:"sessionName,omitempty"`
+	AutoCompactionEnabled bool    `json:"autoCompactionEnabled"`
+	FastModeEnabled       bool    `json:"fastModeEnabled"`
+	FastModeActive        bool    `json:"fastModeActive"`
 	// `/slow` applies to the active model.
 	SlowModeSupported bool `json:"slowModeSupported"`
 	// `/slow` is on for the active model; always `false` when `slowModeSupported` is `false`.
@@ -3487,18 +3487,45 @@ func (v *SessionAiu) decodeFrom(raw map[string]json.RawMessage) error {
 	return nil
 }
 
+type SessionCostBreakdown struct {
+	Input      float64 `json:"input"`
+	Output     float64 `json:"output"`
+	CacheRead  float64 `json:"cacheRead"`
+	CacheWrite float64 `json:"cacheWrite"`
+}
+
+func (v *SessionCostBreakdown) UnmarshalJSON(data []byte) error {
+	return decodeWith(data, "SessionCostBreakdown", v.decodeFrom)
+}
+
+func (v *SessionCostBreakdown) decodeFrom(raw map[string]json.RawMessage) error {
+	var out SessionCostBreakdown
+	d := fieldDecoder{raw: raw, owner: "SessionCostBreakdown"}
+	d.required("input", &out.Input)
+	d.required("output", &out.Output)
+	d.required("cacheRead", &out.CacheRead)
+	d.required("cacheWrite", &out.CacheWrite)
+	if d.err != nil {
+		return d.err
+	}
+	*v = out
+	return nil
+}
+
 type SessionStats struct {
-	SessionID         string          `json:"sessionId"`
-	UserMessages      int64           `json:"userMessages"`
-	AssistantMessages int64           `json:"assistantMessages"`
-	ToolCalls         int64           `json:"toolCalls"`
-	ToolResults       int64           `json:"toolResults"`
-	TotalMessages     int64           `json:"totalMessages"`
-	Tokens            TokenUsage      `json:"tokens"`
-	PremiumRequests   float64         `json:"premiumRequests"`
-	Cost              float64         `json:"cost"`
-	SessionFile       *string         `json:"sessionFile,omitempty"`
-	Credits           *SessionCredits `json:"credits,omitempty"`
+	SessionID         string     `json:"sessionId"`
+	UserMessages      int64      `json:"userMessages"`
+	AssistantMessages int64      `json:"assistantMessages"`
+	ToolCalls         int64      `json:"toolCalls"`
+	ToolResults       int64      `json:"toolResults"`
+	TotalMessages     int64      `json:"totalMessages"`
+	Tokens            TokenUsage `json:"tokens"`
+	PremiumRequests   float64    `json:"premiumRequests"`
+	Cost              float64    `json:"cost"`
+	SessionFile       *string    `json:"sessionFile,omitempty"`
+	// `cost` split by usage category; a provider that reports only a lump sum leaves the parts at zero.
+	CostBreakdown *SessionCostBreakdown `json:"costBreakdown,omitempty"`
+	Credits       *SessionCredits       `json:"credits,omitempty"`
 	// Server-reported AI credits of the session and its subagent tree.
 	Aiu          *SessionAiu        `json:"aiu,omitempty"`
 	RoutedModels map[string]float64 `json:"routedModels,omitempty"`
@@ -3524,6 +3551,7 @@ func (v *SessionStats) decodeFrom(raw map[string]json.RawMessage) error {
 	d.required("premiumRequests", &out.PremiumRequests)
 	d.required("cost", &out.Cost)
 	d.optional("sessionFile", &out.SessionFile)
+	d.optional("costBreakdown", &out.CostBreakdown)
 	d.optional("credits", &out.Credits)
 	d.optional("aiu", &out.Aiu)
 	d.optional("routedModels", &out.RoutedModels)

@@ -27,6 +27,8 @@ interface FakeSession {
 	state?: Frame;
 	/** Approval mode RPCs; undefined models an older host without them. */
 	approval?: { mode: string; forced: boolean };
+	/** `get_session_stats` payload; undefined models an older host without the command. */
+	stats?: Frame;
 }
 
 const AGENT_BUSY = "Agent is already processing. Use steer() or followUp() to queue messages, or wait for completion.";
@@ -45,6 +47,23 @@ function applyHostRules(conn: FakeConn, frame: Frame, session: FakeSession): boo
 			success: true,
 			data: { ...session.state, isStreaming: session.streaming, leafId: session.leafId },
 		});
+		return true;
+	}
+	if (frame.type === "get_session_stats") {
+		const command = frame.type;
+		const stats = session.stats;
+		if (stats === undefined) {
+			conn.send({
+				type: "response",
+				id: frame.id,
+				command,
+				success: false,
+				error: `Unknown command: ${command}`,
+				code: "unknown_command",
+			});
+		} else {
+			conn.send({ type: "response", id: frame.id, command, success: true, data: stats });
+		}
 		return true;
 	}
 	if (frame.type === "get_approval_mode" || frame.type === "set_approval_mode") {
@@ -1579,8 +1598,50 @@ describe("/status", () => {
 		expect(h.connections.at(-1)!.frames).toEqual([
 			{ id: "status", type: "get_state", light: true },
 			{ id: "shell-approval-get", type: "get_approval_mode" },
+			{ id: "shell-stats", type: "get_session_stats" },
 		]);
 		expect(readPaneState(PANE, paneDir)?.bookmark).toBe("leaf-3");
+	});
+
+	test("usage rows: dollars and tokens split by category, then the totals", async () => {
+		await host("host-aaaa", c => c.send(READY), undefined, {
+			state: { isSettled: true },
+			stats: {
+				cost: 1.23456,
+				costBreakdown: { input: 0.9, output: 0.31, cacheRead: 0.02, cacheWrite: 0.00456 },
+				tokens: { input: 1100000, output: 134567, cacheRead: 400000, cacheWrite: 9600, total: 1644167 },
+				premiumRequests: 3,
+				credits: { cost: 12 },
+			},
+		});
+		writePaneState(PANE, "host-aaaa", paneDir, "session-host-aaaa");
+		const withStats = deps(["/status"], { agentDir: root });
+		expect(await run(withStats.value)).toBe(0);
+		expect(withStats.notices).toContain(
+			"  cost        in $0.9000 · out $0.3100 · cache $0.0246 · total $1.2346 · 3 premium · 12 credits",
+		);
+		expect(withStats.notices).toContain("  tokens      in 1,100,000 · out 134,567 · cache 409,600 · total 1,644,167");
+		const rowAt = (prefix: string) => withStats.notices.findIndex(line => line.startsWith(prefix));
+		expect(rowAt("  context")).toBeLessThan(rowAt("  tokens"));
+		expect(rowAt("  tokens")).toBeLessThan(rowAt("  cost"));
+	});
+
+	test("usage rows: no cost breakdown keeps the total; an older host shows none", async () => {
+		await host("host-aaaa", c => c.send(READY), undefined, {
+			state: { isSettled: true },
+			stats: { cost: 1.23456, tokens: { input: 1, output: 2, cacheRead: 0, cacheWrite: 0, total: 3 } },
+		});
+		writePaneState(PANE, "host-aaaa", paneDir, "session-host-aaaa");
+		const partial = deps(["/status"], { agentDir: root });
+		expect(await run(partial.value)).toBe(0);
+		expect(partial.notices).toContain("  cost        total $1.2346");
+		expect(partial.notices).toContain("  tokens      in 1 · out 2 · total 3");
+		await host("host-bbbb", c => c.send(READY), undefined, { state: { isSettled: true } });
+		writePaneState(PANE, "host-bbbb", paneDir, "session-host-bbbb");
+		const withoutStats = deps(["/status"], { agentDir: root });
+		expect(await run(withoutStats.value)).toBe(0);
+		expect(withoutStats.notices.some(line => line.startsWith("  cost"))).toBe(false);
+		expect(withoutStats.notices.some(line => line.startsWith("  tokens"))).toBe(false);
 	});
 
 	test("color: true styles headers, labels and values, resetting each run", async () => {

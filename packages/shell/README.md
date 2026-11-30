@@ -24,7 +24,7 @@ Shell mode for omp: `?` sends a prompt from your normal shell to a running omp s
 ? /output [default|N|all]          # show or set how many result lines appear under each tool line
 ? /tools                           # the attached session's tools: name, on/off/xd, short description
 ? /help                            # the command list (/h for short)
-? /status                          # shell settings, pane binding, attached session state (/st for short)
+? /status                          # shell settings, pane binding, attached session state and cost (/st for short)
 ? /plan [prompt]                   # toggle plan mode; with a prompt, enable it and send the prompt as the first plan turn
 ? /export [N]                       # the session's active branch (or its last N turns) as markdown on stdout, no turn
 ? /export --html [path]            # the host writes the HTML export; a relative path is resolved against this directory
@@ -95,7 +95,7 @@ Working notes. Commands are added one at a time; giverny (`~/Code/giverny`) is t
 - Spinner without a tty (nvim `:!`, `2>file`): the face once, then a dot every few seconds, no escapes
 - `/perms` and `--ask`/`--ask-cached`/`--write`/`--yolo` as the first word: session-only approval mode over `get_approval_mode`/`set_approval_mode`, never written to config; a host started with `--yolo`/`--auto-approve` refuses; `/status` shows a `perms` row
 - `/output [default|N|all]`: `shell.toolLines` result lines under each tool line (default: the TUI's per-tool sizes, then the last line), saved in the global config
-- `/status` (`/st`): settings, pane binding and one `get_state` of the attached session on stderr, colorised when stderr is a terminal and plain otherwise; no turn, no picker
+- `/status` (`/st`): settings, pane binding and one `get_state` plus `get_session_stats` of the attached session on stderr, colorised when stderr is a terminal and plain otherwise; `tokens` and `cost` rows split input, output and cache, then give the session totals (plus any premium/credit units), and older hosts without the command omit them; no turn, no picker
 - `/plan [prompt]`: toggles plan mode through `get_plan_state` / `set_plan_mode` (the host's `/plan` is TUI-only), printing `plan mode: on|off` on stderr; like the TUI, a prompt is sent as the first plan-mode turn when plan mode turns on and dropped (exit 1) when it turns off, and a paused plan mode without a prompt is cleared
 - `/export [N]`: one `get_entries` on a connection that negotiates RPC protocol v2, so a long session arrives in chunks (up to 64 MiB; larger prints `transcript too large to export`), walked from `leafId` so dead branches are left out; each turn is the prompt quoted with `> `, assistant text and one plain `· tool args` line per tool call, with no thinking or tool results and a `_[earlier context compacted]_` line per compaction; printed unrendered. `--html [path]` sends the host's `/export` (the host resolves relative paths against its own cwd, so the shell sends an absolute path; without a path the file lands in the host's cwd) and prints the path it returns. Bad N, or `--html` with N, is a usage error (exit 1) with no host contact
 - `/diff [instruction]`: the pane cwd's uncommitted diff (`@oh-my-pi/pi-natives/vcs`, git or jj) sent as instruction, diff, then piped stdin, each after a blank line; no repository or no changes prints a notice and exits 1 without a turn

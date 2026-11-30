@@ -377,6 +377,7 @@ export const stateDefs = {
 			"Calls whose billing frame never arrived; positive makes `nano` a lower bound.",
 		),
 	},
+	SessionCostBreakdown: { input: "number", output: "number", cacheRead: "number", cacheWrite: "number" },
 	SessionStats: {
 		"sessionFile?": "string",
 		sessionId: "string",
@@ -388,6 +389,10 @@ export const stateDefs = {
 		tokens: "TokenUsage",
 		premiumRequests: "number",
 		cost: "number",
+		"costBreakdown?": doc(
+			"SessionCostBreakdown",
+			"`cost` split by usage category; a provider that reports only a lump sum leaves the parts at zero.",
+		),
 		"credits?": "SessionCredits",
 		"aiu?": doc("SessionAiu", "Server-reported AI credits of the session and its subagent tree."),
 		"routedModels?": "Record<string, number>",

@@ -795,6 +795,13 @@ export interface SessionAiu {
 	unknownCalls: number;
 }
 
+export interface SessionCostBreakdown {
+	input: number;
+	output: number;
+	cacheRead: number;
+	cacheWrite: number;
+}
+
 export interface SessionStats {
 	sessionId: string;
 	userMessages: number;
@@ -806,6 +813,8 @@ export interface SessionStats {
 	premiumRequests: number;
 	cost: number;
 	sessionFile?: string;
+	/** `cost` split by usage category; a provider that reports only a lump sum leaves the parts at zero. */
+	costBreakdown?: SessionCostBreakdown;
 	credits?: SessionCredits;
 	/** Server-reported AI credits of the session and its subagent tree. */
 	aiu?: SessionAiu;

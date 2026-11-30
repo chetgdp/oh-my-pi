@@ -660,6 +660,13 @@ export interface SessionStats {
 	};
 	premiumRequests: number;
 	cost: number;
+	/** `cost` split by usage category. A provider that reports only a lump sum leaves the parts at zero. */
+	costBreakdown?: {
+		input: number;
+		output: number;
+		cacheRead: number;
+		cacheWrite: number;
+	};
 	credits?: {
 		cost: number;
 		committedCost: number;

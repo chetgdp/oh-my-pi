@@ -67,7 +67,10 @@ describe("AgentSession session stats", () => {
 			manager.appendMessage(reply("Recorded response", { ...target, timestamp, usage: usage(1e6, 1e6, { cost }) }));
 		}
 		const { session } = createTestSession({ model, sessionManager: manager });
-		expect(session.getSessionStats().cost).toBeCloseTo(2.25, 8);
+		const stats = session.getSessionStats();
+		expect(stats.cost).toBeCloseTo(2.25, 8);
+		expect(stats.costBreakdown?.input).toBeCloseTo(0.45, 8);
+		expect(stats.costBreakdown?.output).toBeCloseTo(1.8, 8);
 		// The production status line's cumulative usage aggregator.
 		expect(manager.getUsageStatistics().cost).toBeCloseTo(2.25, 8);
 		await manager.flush();

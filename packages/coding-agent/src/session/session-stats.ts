@@ -192,6 +192,10 @@ export class SessionStatsTracker {
 		let totalCacheWrite = 0;
 		let totalTokens = 0;
 		let totalCost = 0;
+		let totalCostInput = 0;
+		let totalCostOutput = 0;
+		let totalCostCacheRead = 0;
+		let totalCostCacheWrite = 0;
 		let totalPremiumRequests = 0;
 		let creditCost = 0;
 		let committedCreditCost = 0;
@@ -208,6 +212,10 @@ export class SessionStatsTracker {
 			totalTokens += usage.totalTokens;
 			totalPremiumRequests += usage.premiumRequests ?? 0;
 			totalCost += usage.cost.total;
+			totalCostInput += usage.cost.input;
+			totalCostOutput += usage.cost.output;
+			totalCostCacheRead += usage.cost.cacheRead;
+			totalCostCacheWrite += usage.cost.cacheWrite;
 			const credits = usage.credits;
 			if (credits !== undefined) {
 				hasCredits = true;
@@ -263,6 +271,12 @@ export class SessionStatsTracker {
 				total: totalTokens,
 			},
 			cost: totalCost,
+			costBreakdown: {
+				input: totalCostInput,
+				output: totalCostOutput,
+				cacheRead: totalCostCacheRead,
+				cacheWrite: totalCostCacheWrite,
+			},
 			premiumRequests: totalPremiumRequests,
 			...(hasCredits
 				? {
