@@ -3,7 +3,9 @@
  * `omp-shell` — the `?` client. One process, one host connection, one turn.
  * input (argv, piped stdin) -> parse -> resolve attachment -> turn -> exit code.
  */
+import * as fs from "node:fs";
 import * as path from "node:path";
+import { getAgentDir } from "@oh-my-pi/pi-utils";
 import {
 	type ApprovalMode,
 	type ChainStep,
@@ -55,7 +57,7 @@ const EXIT_USAGE = 2;
 /** Matches `omp host stop`: how long a stopped session may stay published before `/stop` reports it. */
 const STOP_TIMEOUT_MS = 15_000;
 const USAGE =
-	"usage: ? [/f] <prompt> | ? /attach (/a) [--id <session>] [prompt|/l] | ? /resume (/r) [--all|--id <session>] [prompt|/l] | ? /new (/n) [--omem] [prompt|/l] | ? /last (/l) | ? [/l|/m <model>|--ask|--ask-cached|--write|--yolo]... [/f] <prompt> | ? /u | ? /m [model] | ? /clear (/c) | ? /tools | ? /output [default|N|all] | ? /status (/st) | ? /plan [prompt] | ? /diff [instruction] | ? /export [N|--html [path]] | ? /perms | ? /stop [--id <session>] | ? /sub | ? /main | ? --ask|--ask-cached|--write|--yolo [prompt] | ? /help (/h)   (omp-shell --setup to install ?)";
+	"usage: ? [/f] <prompt> | ? /attach (/a) [--id <session>] [prompt|/l] | ? /resume (/r) [--all|--id <session>] [prompt|/l] | ? /new (/n) [--omem] [--config <name|file>] [prompt|/l] | ? /last (/l) | ? [/l|/m <model>|--ask|--ask-cached|--write|--yolo]... [/f] <prompt> | ? /u | ? /m [model] | ? /clear (/c) | ? /tools | ? /output [default|N|all] | ? /status (/st) | ? /plan [prompt] | ? /diff [instruction] | ? /export [N|--html [path]] | ? /perms | ? /stop [--id <session>] | ? /sub | ? /main | ? --ask|--ask-cached|--write|--yolo [prompt] | ? /help (/h)   (omp-shell --setup to install ?)";
 
 export interface MainDeps {
 	argv: string[];
@@ -72,8 +74,8 @@ export interface MainDeps {
 	pickApprovalMode(current: ApprovalMode): Promise<ApprovalMode | null | "no-tty">;
 	answerUiRequest(req: Record<string, unknown>): Promise<Record<string, unknown>>;
 	printNotice(text: string): void;
-	/** `omp host start`; with `resume`, the host for that session file (reused when live); `omem` adds `--omem`. */
-	startHost(cwd: string, resume?: string, omem?: boolean): Promise<{ instanceId: string }>;
+	/** `omp host start`; with `resume`, the host for that session file (reused when live); `omem` adds `--omem`; `config` adds `--config <file>`. */
+	startHost(cwd: string, resume?: string, omem?: boolean, config?: string): Promise<{ instanceId: string }>;
 	/** Sessions root override (tests); undefined uses the default. */
 	sessionsRoot?: string;
 	/** Global config dir override (tests); undefined uses the omp agent dir. */
@@ -156,8 +158,27 @@ export async function run(deps: MainDeps): Promise<number> {
 	if (command.kind === "main") return runMain(deps, paneKey);
 
 	let host: RpcHostEntry | null;
+	if (command.kind === "new" && command.listConfigs) {
+		const names = listConfigOverlays(deps.agentDir ?? getAgentDir());
+		deps.printNotice(
+			names.length > 0
+				? names.join("\n")
+				: `omp-shell: no overlays in ${overlayDir(deps.agentDir ?? getAgentDir())}`,
+		);
+		return names.length > 0 ? EXIT_OK : EXIT_FAIL;
+	}
 	if (command.kind === "new") {
-		host = await startAndAttach(deps, paneKey, deps.cwd, undefined, command.omem);
+		const config =
+			command.config === undefined
+				? undefined
+				: resolveConfigOverlay(command.config, deps.cwd, deps.agentDir ?? getAgentDir());
+		if (config === null) {
+			deps.printNotice(
+				`omp-shell: no config overlay ${command.config} (a file path, or a name in <agent dir>/overlays)`,
+			);
+			return EXIT_FAIL;
+		}
+		host = await startAndAttach(deps, paneKey, deps.cwd, undefined, command.omem, config);
 	} else if (command.kind === "resume" && command.sessionId !== undefined) {
 		host = await resumeById(deps, paneKey, command.sessionId);
 	} else if (command.kind === "resume") {
@@ -997,10 +1018,11 @@ async function startAndAttach(
 	cwd: string,
 	resume?: string,
 	omem?: boolean,
+	config?: string,
 ): Promise<RpcHostEntry | null> {
 	let started: { instanceId: string };
 	try {
-		started = await deps.startHost(cwd, resume, omem);
+		started = await deps.startHost(cwd, resume, omem, config);
 	} catch (error) {
 		deps.printNotice(`omp-shell: ${error instanceof Error ? error.message : String(error)}`);
 		return null;
@@ -1147,12 +1169,53 @@ async function runStop(deps: MainDeps, paneKey: string | null, query: string | u
 	return EXIT_OK;
 }
 
-/** `omp host start --cwd <cwd> [--resume <file>] [--omem]`; the last stdout line is the JSON result. */
-export async function startHostProcess(cwd: string, resume?: string, omem?: boolean): Promise<{ instanceId: string }> {
+const OVERLAY_EXTENSIONS = [".yml", ".yaml", ".json"];
+
+export function overlayDir(agentDir: string): string {
+	return path.join(agentDir, "overlays");
+}
+
+/** Overlay names in `<agentDir>/overlays`, sorted, extensions stripped. */
+export function listConfigOverlays(agentDir: string): string[] {
+	let entries: string[];
+	try {
+		entries = fs.readdirSync(overlayDir(agentDir));
+	} catch {
+		return [];
+	}
+	const names = new Set<string>();
+	for (const entry of entries) {
+		const ext = path.extname(entry);
+		if (OVERLAY_EXTENSIONS.includes(ext)) names.add(entry.slice(0, -ext.length));
+	}
+	return [...names].sort();
+}
+
+/**
+ * `--config` value to an absolute overlay file, or null when none exists. A bare name
+ * (`ompus`) means `<agentDir>/overlays/ompus.yml|.yaml|.json`; anything with a slash or
+ * extension is a path from the pane cwd.
+ */
+export function resolveConfigOverlay(value: string, cwd: string, agentDir: string): string | null {
+	const candidates =
+		value.includes("/") || /\.(ya?ml|json)$/.test(value)
+			? [path.resolve(cwd, value)]
+			: OVERLAY_EXTENSIONS.map(ext => path.join(overlayDir(agentDir), `${value}${ext}`));
+	return candidates.find(file => fs.existsSync(file)) ?? null;
+}
+
+/** `omp host start --cwd <cwd> [--resume <file>] [--omem] [--config <file>]`; the last stdout line is the JSON result. */
+export async function startHostProcess(
+	cwd: string,
+	resume?: string,
+	omem?: boolean,
+	config?: string,
+): Promise<{ instanceId: string }> {
 	const omp = Bun.env.OMP_SHELL_OMP_BIN ?? "omp";
 	const argv = [omp, "host", "start", "--cwd", cwd];
 	if (resume !== undefined) argv.push("--resume", resume);
 	if (omem) argv.push("--omem");
+	if (config !== undefined) argv.push("--config", config);
 	const child = Bun.spawn(argv, { stdout: "pipe", stderr: "pipe", stdin: "ignore" });
 	const [stdout, stderr, code] = await Promise.all([
 		new Response(child.stdout).text(),

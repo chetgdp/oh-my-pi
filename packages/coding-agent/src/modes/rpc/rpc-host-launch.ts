@@ -60,6 +60,8 @@ export interface RpcHostStartOptions {
 	registryDir?: string;
 	/** Run the host session in omem memory mode. */
 	omem?: boolean;
+	/** Config overlay files for the host session, as `omp --config`; relative paths resolve against `cwd`. */
+	config?: string[];
 	timeoutMs?: number;
 }
 
@@ -200,6 +202,7 @@ export function buildRpcHostRunArgs(options: RpcHostStartOptions): string[] {
 	if (options.prompt !== undefined) args.push("--prompt", options.prompt);
 	if (options.appendSystemPrompt !== undefined) args.push("--append-system-prompt", options.appendSystemPrompt);
 	if (options.omem) args.push("--omem");
+	for (const file of options.config ?? []) args.push("--config", path.resolve(options.cwd, file));
 	if (options.registryDir) args.push("--registry-dir", options.registryDir);
 	return args;
 }
