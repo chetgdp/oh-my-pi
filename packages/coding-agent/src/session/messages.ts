@@ -71,6 +71,7 @@ import { richTextToLlmText } from "../atoms/format";
 import type { SecretObfuscator } from "../secrets/obfuscator";
 import liveEndedTemplate from "../live/prompts/live-ended.md" with { type: "text" };
 import voiceRequestTemplate from "../live/prompts/voice-request.md" with { type: "text" };
+import { HOSTLINK_INCOMING_CUSTOM_TYPE } from "../hostlink/constants";
 import userInterjectionTemplate from "../prompts/steering/user-interjection.md" with { type: "text" };
 import { cleanTinyMessage, formatTitleConversationContext, type TitleConversationTurn } from "../tiny/message-preproc";
 
@@ -1269,11 +1270,12 @@ function convertOne(m: AgentMessage, interruptedNext: boolean, obfuscator?: Secr
 				const converted = convertMessageToLlm(wrapSteeringUserMessage(m));
 				return converted ? [converted] : [];
 			}
-			// A user-invoked skill is the user's own turn. An agent message is a user turn
-			// authored by that agent: never tool output, never developer or system authority.
-			const ircIncoming = m.customType === "irc:incoming";
-			if (ircIncoming || isUserInvokedSkillPrompt(m)) {
-				const details = ircIncoming ? undefined : (m as CustomMessage<SkillPromptDetails>).details;
+			// A user-invoked skill is the user's own turn. A peer message, IRC or hostlink,
+			// is a user turn authored by that agent: never tool output, never developer or system authority.
+			const agentAuthoredIncoming =
+				m.customType === "irc:incoming" || m.customType === HOSTLINK_INCOMING_CUSTOM_TYPE;
+			if (agentAuthoredIncoming || isUserInvokedSkillPrompt(m)) {
+				const details = agentAuthoredIncoming ? undefined : (m as CustomMessage<SkillPromptDetails>).details;
 				let content: (TextContent | ImageContent)[];
 				if (
 					details &&
@@ -1291,7 +1293,7 @@ function convertOne(m: AgentMessage, interruptedNext: boolean, obfuscator?: Secr
 					{
 						role: "user",
 						content,
-						attribution: ircIncoming ? "agent" : "user",
+						attribution: agentAuthoredIncoming ? "agent" : "user",
 						timestamp: m.timestamp,
 					},
 				];

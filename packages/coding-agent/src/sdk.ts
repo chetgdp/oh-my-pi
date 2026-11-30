@@ -72,6 +72,9 @@ import {
 } from "./capability/rule";
 import { bucketRules } from "./capability/rule-buckets";
 import type { EffectiveExtensionRoots } from "./capability/types";
+import { HOSTLINK_NOTICE_SOURCE } from "./hostlink/constants";
+import { HostlinkLink, registerHostlinkLink, unregisterHostlinkLink } from "./hostlink/link";
+import { createPeerSendTool } from "./hostlink/tool";
 import { type OAuthAccountPools, SessionAccountPoolScope } from "./config/account-pools";
 import { shouldEnableAppendOnlyContext } from "./config/append-only-context-mode";
 import { shouldInlineToolDescriptors } from "./config/inline-tool-descriptors-mode";
@@ -3305,6 +3308,8 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 		let customToolPaths: ToolPathWithSource[] = [];
 		// omem: one global chat, only for the top-level session (subagents inherit settings but keep normal memory).
 		let omemMode: OmemMode | undefined;
+		// Registered with the peer_send tool before the session exists; assigned below.
+		let hostlinkLink: HostlinkLink | undefined;
 		const omemSessionReady = Promise.withResolvers<void>();
 		if (!isSubagentSession && cfgOmemEnabled.get(settings)) {
 			let compactor = "the omem role model";
@@ -3396,6 +3401,7 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 							)
 							.catch(error => logger.warn("omem session notice failed", { error: String(error) })),
 				}),
+				createPeerSendTool(() => hostlinkLink),
 			];
 			inlineExtensions.push(api => {
 				for (const tool of tools) api.registerTool(tool);
@@ -6085,6 +6091,19 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 			session.subscribe(event => mode.observe(event));
 			session.addDisposer(() => void mode.omem.close());
 			session.addDisposer(() => omemNoticeWatchers.abort());
+			const hostlink = new HostlinkLink({
+				agentDir,
+				session,
+				notice: message => session.emitNotice("warning", message, HOSTLINK_NOTICE_SOURCE),
+			});
+			hostlinkLink = hostlink;
+			registerHostlinkLink(session, hostlink);
+			session.addDisposer(() => {
+				unregisterHostlinkLink(session);
+				hostlink.dispose();
+			});
+			// Start does not delay the first prompt; peer_send waits for it.
+			void hostlink.autoStart().catch(error => logger.warn("hostlink start failed", { error: String(error) }));
 			omemSessionReady.resolve();
 			// Source "user" keeps auto titling from replacing it; a name the user already set wins.
 			const nameOmemSession = async (): Promise<void> => {

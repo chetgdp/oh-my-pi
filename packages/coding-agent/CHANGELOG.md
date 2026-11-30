@@ -4,6 +4,9 @@
 
 ### Added
 
+- omem sessions can message the omp session on another host with the new `peer_send` tool over a Tailscale link; `/hostlink on|off|status` opens, closes, or inspects it, and the `hostlink` key in the global `config.yml` sets `enabled`, `port`, `peer.name`, and `peer.address`
+- hostlink pairs two hosts with one shared `<agentDir>/hostlink.token` file (64 hex characters, mode 0600, parent directory 0700); a plain `scp` copy leaves mode 0644 and the link stays off, and `/hostlink status` prints the last start failure
+- a peer's text reaches the model as a `[from <peer>]` user turn authored by the other agent, so it never carries user or system authority; `peer_send` runs without an approval prompt
 - RPC `get_entries` accepts an optional positive-integer `limit`, returning only the last `limit` entries after applying `since`
 - omem sessions are named `MAIN` when they have no name yet (TUI, `omp host`, omp-shell, web GUI); auto titles never replace it, and a name you set yourself is kept
 - Sessions started in omem mode record that in their session file, so omp-shell `? /r` can show and resume them as omem sessions
