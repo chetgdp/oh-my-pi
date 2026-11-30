@@ -3110,19 +3110,46 @@ func (v *SessionCredits) decodeFrom(raw map[string]json.RawMessage) error {
 	return nil
 }
 
+type SessionCostBreakdown struct {
+	Input      float64 `json:"input"`
+	Output     float64 `json:"output"`
+	CacheRead  float64 `json:"cacheRead"`
+	CacheWrite float64 `json:"cacheWrite"`
+}
+
+func (v *SessionCostBreakdown) UnmarshalJSON(data []byte) error {
+	return decodeWith(data, "SessionCostBreakdown", v.decodeFrom)
+}
+
+func (v *SessionCostBreakdown) decodeFrom(raw map[string]json.RawMessage) error {
+	var out SessionCostBreakdown
+	d := fieldDecoder{raw: raw, owner: "SessionCostBreakdown"}
+	d.required("input", &out.Input)
+	d.required("output", &out.Output)
+	d.required("cacheRead", &out.CacheRead)
+	d.required("cacheWrite", &out.CacheWrite)
+	if d.err != nil {
+		return d.err
+	}
+	*v = out
+	return nil
+}
+
 type SessionStats struct {
-	SessionID         string             `json:"sessionId"`
-	UserMessages      int64              `json:"userMessages"`
-	AssistantMessages int64              `json:"assistantMessages"`
-	ToolCalls         int64              `json:"toolCalls"`
-	ToolResults       int64              `json:"toolResults"`
-	TotalMessages     int64              `json:"totalMessages"`
-	Tokens            TokenUsage         `json:"tokens"`
-	PremiumRequests   float64            `json:"premiumRequests"`
-	Cost              float64            `json:"cost"`
-	SessionFile       *string            `json:"sessionFile,omitempty"`
-	Credits           *SessionCredits    `json:"credits,omitempty"`
-	RoutedModels      map[string]float64 `json:"routedModels,omitempty"`
+	SessionID         string     `json:"sessionId"`
+	UserMessages      int64      `json:"userMessages"`
+	AssistantMessages int64      `json:"assistantMessages"`
+	ToolCalls         int64      `json:"toolCalls"`
+	ToolResults       int64      `json:"toolResults"`
+	TotalMessages     int64      `json:"totalMessages"`
+	Tokens            TokenUsage `json:"tokens"`
+	PremiumRequests   float64    `json:"premiumRequests"`
+	Cost              float64    `json:"cost"`
+	SessionFile       *string    `json:"sessionFile,omitempty"`
+	// `cost` split by usage category; a provider that reports only a lump sum leaves the parts at zero.
+	CostBreakdown *SessionCostBreakdown `json:"costBreakdown,omitempty"`
+	Credits       *SessionCredits       `json:"credits,omitempty"`
+	RoutedModels  map[string]float64    `json:"routedModels,omitempty"`
 	// Failed edits by the engine's `errorKind`.
 	EditRejections map[string]float64 `json:"editRejections,omitempty"`
 	ContextUsage   *ContextUsage      `json:"contextUsage,omitempty"`
@@ -3145,6 +3172,7 @@ func (v *SessionStats) decodeFrom(raw map[string]json.RawMessage) error {
 	d.required("premiumRequests", &out.PremiumRequests)
 	d.required("cost", &out.Cost)
 	d.optional("sessionFile", &out.SessionFile)
+	d.optional("costBreakdown", &out.CostBreakdown)
 	d.optional("credits", &out.Credits)
 	d.optional("routedModels", &out.RoutedModels)
 	d.optional("editRejections", &out.EditRejections)

@@ -265,6 +265,7 @@ export const stateDefs = {
 		total: "number.integer",
 	},
 	SessionCredits: { cost: "number", committedCost: "number", acuCost: "number" },
+	SessionCostBreakdown: { input: "number", output: "number", cacheRead: "number", cacheWrite: "number" },
 	SessionStats: {
 		"sessionFile?": "string",
 		sessionId: "string",
@@ -276,6 +277,10 @@ export const stateDefs = {
 		tokens: "TokenUsage",
 		premiumRequests: "number",
 		cost: "number",
+		"costBreakdown?": doc(
+			"SessionCostBreakdown",
+			"`cost` split by usage category; a provider that reports only a lump sum leaves the parts at zero.",
+		),
 		"credits?": "SessionCredits",
 		"routedModels?": "Record<string, number>",
 		"editRejections?": doc("Record<string, number>", "Failed edits by the engine's `errorKind`."),

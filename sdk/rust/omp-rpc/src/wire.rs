@@ -3402,6 +3402,16 @@ pub struct SessionCredits {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SessionCostBreakdown {
+	pub input: f64,
+	pub output: f64,
+	#[serde(rename = "cacheRead")]
+	pub cache_read: f64,
+	#[serde(rename = "cacheWrite")]
+	pub cache_write: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SessionStats {
 	#[serde(rename = "sessionId")]
 	pub session_id: String,
@@ -3421,6 +3431,9 @@ pub struct SessionStats {
 	pub cost: f64,
 	#[serde(rename = "sessionFile", default, skip_serializing_if = "Option::is_none")]
 	pub session_file: Option<String>,
+	/// `cost` split by usage category; a provider that reports only a lump sum leaves the parts at zero.
+	#[serde(rename = "costBreakdown", default, skip_serializing_if = "Option::is_none")]
+	pub cost_breakdown: Option<SessionCostBreakdown>,
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub credits: Option<SessionCredits>,
 	#[serde(rename = "routedModels", default, skip_serializing_if = "Option::is_none")]

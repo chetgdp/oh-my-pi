@@ -858,6 +858,14 @@ class SessionCredits:
 
 
 @dataclass(slots=True, frozen=True, kw_only=True)
+class SessionCostBreakdown:
+    input: float
+    output: float
+    cache_read: float
+    cache_write: float
+
+
+@dataclass(slots=True, frozen=True, kw_only=True)
 class SessionStats:
     session_id: str
     user_messages: int
@@ -869,6 +877,8 @@ class SessionStats:
     premium_requests: float
     cost: float
     session_file: str | None = None
+    cost_breakdown: SessionCostBreakdown | None = None
+    """`cost` split by usage category; a provider that reports only a lump sum leaves the parts at zero."""
     credits: SessionCredits | None = None
     routed_models: dict[str, float] | None = None
     edit_rejections: dict[str, float] | None = None
@@ -2428,6 +2438,16 @@ def parse_session_credits(value: object, path: str = "SessionCredits") -> Sessio
     )
 
 
+def parse_session_cost_breakdown(value: object, path: str = "SessionCostBreakdown") -> SessionCostBreakdown:
+    payload = expect_object(value, path)
+    return SessionCostBreakdown(
+        input=required(payload, "input", decode_float, path),
+        output=required(payload, "output", decode_float, path),
+        cache_read=required(payload, "cacheRead", decode_float, path),
+        cache_write=required(payload, "cacheWrite", decode_float, path),
+    )
+
+
 def parse_session_stats(value: object, path: str = "SessionStats") -> SessionStats:
     payload = expect_object(value, path)
     return SessionStats(
@@ -2441,6 +2461,7 @@ def parse_session_stats(value: object, path: str = "SessionStats") -> SessionSta
         premium_requests=required(payload, "premiumRequests", decode_float, path),
         cost=required(payload, "cost", decode_float, path),
         session_file=optional(payload, "sessionFile", decode_str, path),
+        cost_breakdown=optional(payload, "costBreakdown", parse_session_cost_breakdown, path),
         credits=optional(payload, "credits", parse_session_credits, path),
         routed_models=optional(payload, "routedModels", record(decode_float), path),
         edit_rejections=optional(payload, "editRejections", record(decode_float), path),
@@ -4591,6 +4612,7 @@ __all__ = [
     "RpcNotification",
     "SelectOptionDetail",
     "SelectUiRequest",
+    "SessionCostBreakdown",
     "SessionCredits",
     "SessionEntries",
     "SessionInfoUpdateEvent",
@@ -4792,6 +4814,7 @@ __all__ = [
     "parse_rpc_frame_error_event",
     "parse_select_option_detail",
     "parse_select_ui_request",
+    "parse_session_cost_breakdown",
     "parse_session_credits",
     "parse_session_entries",
     "parse_session_info_update_event",
