@@ -3,7 +3,11 @@
 ? /attach (/a) [--id <id>]   attach this pane to a live session
 ? /resume (/r) [--all|--id <id>]
                              resume a past session and attach
-? /new (/n) [--omem] [text]  start a new host here and attach
+? /new (/n) [--omem] [--config [name|file]] [text]
+                             start a new host here and attach; --config
+                             layers <agent dir>/overlays/<name>.yml (or a
+                             file) over the global config, as omp --config;
+                             bare --config lists the overlays
 ? /last (/l)                 print the last assistant reply again
 ? /m [model]                 show or switch the model (/model)
 ? /u                         provider usage and limits (/usage)

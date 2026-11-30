@@ -66,6 +66,10 @@ export interface ShellCommand {
 	usage?: true;
 	/** `/new --omem`: start the host in omem memory mode. */
 	omem?: true;
+	/** `/new --config <name|file>`: config overlay for the new host, as typed. */
+	config?: string;
+	/** `/new --config` with no value: list the overlays instead of starting a host. */
+	listConfigs?: true;
 }
 
 /** One chain step: print the last reply, switch model, or set the approval mode. */
@@ -154,11 +158,12 @@ const COMMAND_WORDS: Record<string, true> = Object.fromEntries(
 		"/f",
 		"--all",
 		"--omem",
+		"--config",
 		"--id",
 	].map(word => [word, true]),
 );
 /** Command words whose next word is a value, kept as typed: `/m <model>`, `--id <session>`. */
-const VALUE_WORDS: Record<string, true> = { "/m": true, "--id": true };
+const VALUE_WORDS: Record<string, true> = { "/m": true, "--id": true, "--config": true };
 
 /**
  * Lowercases the leading command words (`? /SUB`, `? /A /L`). Stops at the first other
@@ -219,11 +224,24 @@ export function parseArgv(rawArgv: readonly string[], stdin: string | null = nul
 	}
 	const all = kind === "resume" && sessionId === undefined && words[0] === "--all";
 	if (all) words = words.slice(1);
-	const omem = kind === "new" && words[0] === "--omem";
-	if (omem) words = words.slice(1);
-	if (omem) {
+	if (kind === "new" && (words[0] === "--omem" || words[0] === "--config")) {
+		let omem = false;
+		let config: string | undefined;
+		while (words[0] === "--omem" || words[0] === "--config") {
+			if (words[0] === "--omem") {
+				omem = true;
+				words = words.slice(1);
+				continue;
+			}
+			config = words[1]?.trim();
+			if (!config) {
+				if (words.length === 1) return { kind, prompt: null, all: false, listConfigs: true };
+				return { kind, prompt: null, all: false, usage: true };
+			}
+			words = words.slice(2);
+		}
 		const inner = parseArgv(["/new", ...words], stdin);
-		return { ...inner, omem: true };
+		return { ...inner, ...(omem ? { omem: true as const } : {}), ...(config === undefined ? {} : { config }) };
 	}
 	if (kind !== "prompt") {
 		const chainedAfter = chainCommand(kind, words, stdin, { all, sessionId });

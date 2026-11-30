@@ -1879,6 +1879,58 @@ describe("attachment", () => {
 		expect(started).toEqual([true]);
 		expect(d.stdout.join("")).toBe("final answer\n");
 	});
+
+	test("/n --config <name> starts the host with the named overlay from agent dir overlays", async () => {
+		const agentDir = path.join(root, "agent");
+		fs.mkdirSync(path.join(agentDir, "overlays"), { recursive: true });
+		const overlay = path.join(agentDir, "overlays", "ompus.yml");
+		fs.writeFileSync(overlay, "modelRoles: {}\n");
+		const started: Array<[boolean | undefined, string | undefined]> = [];
+		await turnHost("host-conf");
+		const d = deps(["/n", "--config", "ompus", "--omem", "go"], {
+			agentDir,
+			startHost: async (_cwd, _resume, omem, config) => {
+				started.push([omem, config]);
+				return { instanceId: "host-conf" };
+			},
+		});
+		expect(await run(d.value)).toBe(0);
+		expect(started).toEqual([[true, overlay]]);
+		expect(d.stdout.join("")).toBe("final answer\n");
+	});
+
+	test("/n --config with no such overlay fails before starting a host", async () => {
+		let starts = 0;
+		const d = deps(["/n", "--config", "missing", "go"], {
+			agentDir: path.join(root, "agent-none"),
+			startHost: async () => {
+				starts++;
+				return { instanceId: "never" };
+			},
+		});
+		expect(await run(d.value)).toBe(1);
+		expect(starts).toBe(0);
+	});
+
+	test("bare /n --config lists overlay names and starts no host", async () => {
+		const agentDir = path.join(root, "agent-list");
+		fs.mkdirSync(path.join(agentDir, "overlays"), { recursive: true });
+		for (const file of ["ompus.yml", "lomp.yaml", "notes.txt"]) {
+			fs.writeFileSync(path.join(agentDir, "overlays", file), "{}\n");
+		}
+		fs.writeFileSync(path.join(agentDir, "config.yml"), "{}\n");
+		let starts = 0;
+		const d = deps(["/n", "--config"], {
+			agentDir,
+			startHost: async () => {
+				starts++;
+				return { instanceId: "never" };
+			},
+		});
+		expect(await run(d.value)).toBe(0);
+		expect(starts).toBe(0);
+		expect(d.notices.join("\n")).toBe("lomp\nompus");
+	});
 });
 
 describe("/r past sessions", () => {

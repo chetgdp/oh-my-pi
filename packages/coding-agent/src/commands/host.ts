@@ -28,6 +28,10 @@ export default class Host extends Command {
 			description: "Append text or file contents to this host session's system prompt (not inherited by subagents)",
 		}),
 		omem: Flags.boolean({ description: "Run the host session in omem memory mode" }),
+		config: Flags.string({
+			description: "Config overlay file layered over the global config, as `omp --config` (repeatable)",
+			multiple: true,
+		}),
 		json: Flags.boolean({ description: "list: print one JSON line per session" }),
 	};
 
@@ -59,7 +63,15 @@ export default class Host extends Command {
 			return;
 		}
 		if (args.action === "run") {
-			await runHostChild(cwd, flags.resume, flags.prompt, flags["append-system-prompt"], registryDir, flags.omem);
+			await runHostChild(
+				cwd,
+				flags.resume,
+				flags.prompt,
+				flags["append-system-prompt"],
+				registryDir,
+				flags.omem,
+				flags.config,
+			);
 			return;
 		}
 		if (args.action !== "start") {
@@ -75,6 +87,7 @@ export default class Host extends Command {
 				prompt: flags.prompt,
 				appendSystemPrompt: flags["append-system-prompt"],
 				omem: flags.omem,
+				config: flags.config,
 				registryDir,
 			});
 			process.stdout.write(`${JSON.stringify(result)}\n`);
@@ -92,12 +105,14 @@ async function runHostChild(
 	appendSystemPrompt: string | undefined,
 	registryDir: string | undefined,
 	omem: boolean | undefined,
+	config: string[] | undefined,
 ): Promise<void> {
 	const argv = ["--mode", "rpc", "--cwd", cwd];
 	if (resume) argv.push("--resume", resume);
 	// Routed through the root CLI flag so resolution matches `omp --append-system-prompt`.
 	if (appendSystemPrompt !== undefined) argv.push("--append-system-prompt", appendSystemPrompt);
 	if (omem) argv.push("--omem");
+	for (const file of config ?? []) argv.push("--config", file);
 	let parsed: ParsedArgs;
 	try {
 		parsed = parseArgs(argv);

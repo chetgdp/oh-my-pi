@@ -94,6 +94,15 @@ describe("parseArgv", () => {
 			last: true,
 			omem: true,
 		});
+		expect(parseArgv(["/n", "--omem", "--config", "Ompus", "x"])).toEqual({
+			kind: "new",
+			prompt: "x",
+			all: false,
+			omem: true,
+			config: "Ompus",
+		});
+		expect(parseArgv(["/n", "--config"])).toEqual({ kind: "new", prompt: null, all: false, listConfigs: true });
+		expect(parseArgv(["/n", "--config", ""])).toEqual({ kind: "new", prompt: null, all: false, usage: true });
 		expect(parseArgv(["/a", "--omem", "x"])).toEqual({ kind: "attach", prompt: "--omem x", all: false });
 		expect(parseArgv(["/stop"])).toEqual({ kind: "stop", prompt: null, all: false });
 		expect(parseArgv(["/stop", "--id", "01jx"])).toEqual({
