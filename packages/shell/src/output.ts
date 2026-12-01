@@ -75,8 +75,9 @@ const FIRST_FRAME_DELAY_MS = 180;
 const TOOL_LINE_MAX = 120;
 const DIM = "\x1b[2m";
 const RESET = "\x1b[0m";
+const MESSAGE_COLOR = "\x1b[32m";
 
-/** Tool-name color by effect: inspection cyan, execution magenta, mutation yellow; other names stay plain. */
+/** Tool-name color by effect: inspection cyan, execution magenta, mutation yellow, messaging green; other names stay plain. */
 const TOOL_FAMILY_COLOR: Record<string, string> = {
 	...Object.fromEntries(
 		["read", "glob", "grep", "find", "lsp", "web_search", "web_fetch", "ast_grep", "recall", "zoom", "date"].map(
@@ -87,9 +88,13 @@ const TOOL_FAMILY_COLOR: Record<string, string> = {
 	...Object.fromEntries(
 		["edit", "write", "ast_edit", "apply_patch", "memory_edit", "items", "todo"].map(n => [n, "\x1b[33m"]),
 	),
+	peer_send: MESSAGE_COLOR,
 };
 
-/** ANSI color of a tool name's family; null for names outside the three families. */
+/** Tools whose message argument prints whole under the tool line: the user reads what was said, not a summary. */
+const MESSAGE_TOOL_FIELD: Record<string, string> = { peer_send: "text" };
+
+/** ANSI color of a tool name's family; null for names outside the four families. */
 export function toolColor(name: string): string | null {
 	return TOOL_FAMILY_COLOR[name] ?? null;
 }
@@ -191,6 +196,9 @@ export class Chrome {
 			const styledRest = rest.length > 0 ? ` ${DIM}${rest.slice(1)}${RESET}` : "";
 			this.line(`${DIM}·${RESET} ${styledName}${styledRest}`);
 		}
+		const field = Object.hasOwn(MESSAGE_TOOL_FIELD, name) ? MESSAGE_TOOL_FIELD[name] : undefined;
+		const text = field && typeof args === "object" && args !== null ? (args as Record<string, unknown>)[field] : null;
+		if (typeof text === "string") this.#messageBody(text);
 		this.#label = name;
 		const now = this.#now();
 		this.#state = pinTool(this.#state ?? initialState(now, this.#rng), name, now);
@@ -200,6 +208,21 @@ export class Chrome {
 	line(text: string): void {
 		this.#clear();
 		this.#write(`${text}\n`);
+	}
+
+	/** An incoming hostlink peer message (`[from <peer>] text`), printed whole; the peer is another agent. */
+	peerMessage(content: string): void {
+		const match = /^(\[from [^\]]*\])\s?/.exec(content);
+		const head = match ? match[1]! : "[from peer]";
+		this.line(this.#color ? `${MESSAGE_COLOR}${head}${RESET}` : head);
+		this.#messageBody(match ? content.slice(match[0].length) : content);
+	}
+
+	/** Every line of agent-written text, indented; control bytes stripped so it cannot drive the terminal. */
+	#messageBody(text: string): void {
+		for (const raw of text.replace(/\n+$/, "").split("\n")) {
+			this.line(`  ${raw.replaceAll("\t", "    ").replace(/[\x00-\x1f\x7f\x9b]/g, "")}`);
+		}
 	}
 
 	/**
