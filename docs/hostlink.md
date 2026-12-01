@@ -6,13 +6,12 @@ Only the omem main session (`omem.enabled` on a non-subagent session) holds the 
 
 ## Configuration
 
-Source: the raw global file `<agentDir>/config.yml` (or `config.yaml`), key `hostlink`. `<agentDir>` is the omp agent directory (normally `~/.omp/agent`; `PI_CODING_AGENT_DIR`, `PI_PROFILE`, and `PI_CONFIG_DIR` move it).
+Source: the raw file `<agentDir>/hostlink.yml`; its top level is the link object. `<agentDir>` is the omp agent directory (normally `~/.omp/agent`; `PI_CODING_AGENT_DIR`, `PI_PROFILE`, and `PI_CONFIG_DIR` move it). The peer differs per host, so keep this file out of any git repository that syncs `config.yml` between hosts. A `hostlink` key in `config.yml` is ignored.
 
 ```yaml
-hostlink:
-  enabled: false
-  port: 47600
-  peer: { name: box, address: 100.117.155.57 }
+enabled: false
+port: 47600
+peer: { name: box, address: 100.117.155.57 }
 ```
 
 | Key            | Rule                                                                       | Default |
@@ -26,9 +25,9 @@ Hostlink reads this file directly and does not register `hostlink.*` in `Setting
 
 What happens when the block is not valid:
 
-- Intent to enable means a notice. These count as intent: `enabled: true`; a `hostlink` value that is present but not an object; a non-boolean `enabled`; a YAML parse failure where the raw text contains `hostlink`.
+- Intent to enable means a notice. These count as intent: `enabled: true`; a file whose top level is not an object; a non-boolean `enabled`; a YAML parse failure.
 - With intent: no listener, one notice, and `peer_send` returns `not_configured`.
-- `enabled: false` with another bad key stays silent. A file with no `hostlink` key is absent and silent.
+- `enabled: false` with another bad key stays silent. A missing or empty file is absent and silent.
 - When `peer.address` equals the local tailnet address (for example the same config and token copied to both hosts), the start fails with one notice. This blocks a self-loop.
 
 ## Token file

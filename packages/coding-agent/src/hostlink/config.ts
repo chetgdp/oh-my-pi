@@ -1,9 +1,10 @@
 /**
  * Host link configuration (cheisms/hostlink/SPEC.md 5.1).
  *
- * Read straight from the global `config.yml` file, never from the merged
+ * Read from its own `<agentDir>/hostlink.yml`, never from the merged
  * `Settings`: project layers, `--config` overlays and runtime overrides must
- * not be able to point the link at another peer or turn it on.
+ * not be able to point the link at another peer or turn it on. A separate file
+ * keeps the per-host peer out of a `config.yml` that hosts sync through git.
  */
 import * as fs from "node:fs";
 import * as path from "node:path";
@@ -61,12 +62,14 @@ function readIfPresent(file: string): string | undefined {
 	}
 }
 
-/** Loads `hostlink` from `<agentDir>/config.yml` (or `config.yaml`), the same files the global layer uses. */
+export const HOSTLINK_CONFIG_FILE_NAME = "hostlink.yml";
+
+/** Loads the link settings from `<agentDir>/hostlink.yml`, whose top level is the link object. */
 export function loadHostlinkConfig(agentDir: string, deps: ConfigFileDeps = {}): ConfigResult {
 	const readFile = deps.readFile ?? readIfPresent;
 	let content: string | undefined;
 	try {
-		content = readFile(path.join(agentDir, "config.yml")) ?? readFile(path.join(agentDir, "config.yaml"));
+		content = readFile(path.join(agentDir, HOSTLINK_CONFIG_FILE_NAME));
 	} catch {
 		return invalid("read", false);
 	}
@@ -75,10 +78,8 @@ export function loadHostlinkConfig(agentDir: string, deps: ConfigFileDeps = {}):
 	try {
 		parsed = YAML.parse(content);
 	} catch {
-		// A file whose YAML does not parse but names hostlink is still intent to enable.
-		return invalid("yaml", content.includes("hostlink"));
+		// The file exists only to configure the link, so a broken one is intent to enable.
+		return invalid("yaml", true);
 	}
-	if (parsed === undefined || parsed === null) return { kind: "absent" };
-	if (!isRecord(parsed)) return invalid("yaml", false);
-	return parseHostlinkConfig(parsed.hostlink);
+	return parseHostlinkConfig(parsed);
 }

@@ -1099,6 +1099,31 @@ describe("transcript-model: injected rule rows", () => {
 			{ kind: "marker", text: "rules: ts-no-tiny-functions, ts-no-inline-cast-access", id: "rule-n2" },
 		]);
 	});
+
+	it("shows an incoming hostlink message as a developer row", () => {
+		resetFinishedEntryCache();
+		const peer: SessionEntry = {
+			id: "peer-c1",
+			parentId: "entry-u1",
+			timestamp: "2026-11-30T20:00:00.000Z",
+			type: "custom_message",
+			customType: "hostlink:incoming",
+			content: "[from box] box fresh",
+			display: true,
+		};
+		let state = emptyTranscriptState();
+		for (const entry of [USER_ENTRY, peer]) state = applyV3Event(state, { type: "entry", entry });
+		const rows = buildTranscriptRows(state).filter(r => r.kind !== "user");
+		expect(rows).toEqual([
+			{
+				kind: "developer",
+				label: "hostlink message",
+				content: "[from box] box fresh",
+				timestamp: "2026-11-30T20:00:00.000Z",
+				id: "peer-c1",
+			},
+		]);
+	});
 });
 
 describe("transcript-model: applyHistoryPage delta merge ordering", () => {

@@ -359,10 +359,10 @@ describe("hostlink sdk gating", () => {
 
 	it("M2: an omem session with an scp-mode token starts off and says why", async () => {
 		using tempDir = TempDir.createSync("@pi-hostlink-sdk-token-");
-		// The global config asks to start; the token has the plain-scp mode of SPEC 5.2.
+		// The link config asks to start; the token has the plain-scp mode of SPEC 5.2.
 		fs.writeFileSync(
-			path.join(tempDir.path(), "config.yml"),
-			`hostlink:\n  enabled: true\n  peer:\n    name: box\n    address: 100.117.155.57\n`,
+			path.join(tempDir.path(), "hostlink.yml"),
+			`enabled: true\npeer:\n  name: box\n  address: 100.117.155.57\n`,
 		);
 		const tokenFile = path.join(tempDir.path(), "hostlink.token");
 		fs.writeFileSync(tokenFile, HOSTLINK_TOKEN.toString("hex"));
