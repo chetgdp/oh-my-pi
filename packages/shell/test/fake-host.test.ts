@@ -6,7 +6,7 @@ import { RpcFrameEncoder } from "@oh-my-pi/pi-coding-agent/modes/rpc/rpc-frame";
 import { type MainDeps, run } from "../src/main";
 import type { ProgramStatus } from "../src/program-status";
 import { Chrome } from "../src/output";
-import { readPaneState, setPaneBookmark, setPanePeerSince, setPaneSubagent, writePaneState } from "../src/pane-state";
+import { readPaneState, setPaneBookmark, setPaneSubagent, writePaneState } from "../src/pane-state";
 import type { HostRow } from "../src/tty-ui";
 
 type Frame = Record<string, unknown>;
@@ -29,6 +29,8 @@ interface FakeSession {
 	approval?: { mode: string; forced: boolean };
 	/** `get_session_stats` payload; undefined models an older host without the command. */
 	stats?: Frame;
+	/** Append-history answered to the attach-time hostlink replay. */
+	entries?: unknown[];
 }
 
 const AGENT_BUSY = "Agent is already processing. Use steer() or followUp() to queue messages, or wait for completion.";
@@ -39,6 +41,11 @@ const AGENT_BUSY = "Agent is already processing. Use steer() or followUp() to qu
  * the host refused the frame itself.
  */
 function applyHostRules(conn: FakeConn, frame: Frame, session: FakeSession): boolean {
+	if (frame.type === "get_entries" && frame.id === "shell-peer-replay") {
+		const data = { entries: session.entries ?? [], leafId: session.leafId };
+		conn.send({ type: "response", id: frame.id, command: "get_entries", success: true, data });
+		return false;
+	}
 	if (frame.type === "get_state") {
 		conn.send({
 			type: "response",
@@ -309,7 +316,7 @@ describe("attach by session id", () => {
 		const d = deps(["/a", "--id", "session-tui"]);
 		expect(await run(d.value)).toBe(0);
 		// Only the idle check that decides whether a running turn is streamed.
-		expect(t.connections.flatMap(c => c.frames).map(f => f.type)).toEqual(["get_state"]);
+		expect(t.connections.flatMap(c => c.frames).map(f => f.type)).toEqual(["get_entries", "get_state"]);
 		expect(d.notices.at(-1)).toContain("[tui]");
 		expect(readPaneState(PANE, paneDir)?.instanceId).toBe("tui-aaaa");
 	});
@@ -368,7 +375,7 @@ describe("one turn against a fake host", () => {
 			clientId: `shell-${PANE}`,
 			attachment: PANE,
 		});
-		expect(conn.frames.map(f => f.type)).toEqual(["get_state", "prompt", "extension_ui_response", "get_state"]);
+		expect(conn.frames.map(f => f.type)).toEqual(["get_state", "prompt", "extension_ui_response"]);
 		const prompt = conn.frames[1]!;
 		expect(prompt.message).toBe("what is this\n\npiped");
 		expect(prompt.context).toEqual({ paneCwd: "/pane/cwd" });
@@ -574,13 +581,7 @@ describe("one turn against a fake host", () => {
 		writePaneState(PANE, "host-aaaa", paneDir);
 		const d = deps(["hi"]);
 		expect(await run(d.value)).toBe(0);
-		expect(h.connections.at(-1)!.frames.map(f => f.type)).toEqual([
-			"get_state",
-			"prompt",
-			"get_state",
-			"prompt",
-			"get_state",
-		]);
+		expect(h.connections.at(-1)!.frames.map(f => f.type)).toEqual(["get_state", "prompt", "get_state", "prompt"]);
 		const [idle, steer] = promptsOf(h);
 		expect(idle!.context).toEqual({ paneCwd: "/pane/cwd" });
 		expect(steer).toEqual({ id: steer!.id, type: "prompt", message: "hi", streamingBehavior: "steer" });
@@ -855,7 +856,7 @@ describe("replay after Ctrl-C", () => {
 		const d = deps(["next"], { chrome });
 		expect(await run(d.value)).toBe(0);
 		const frames = h.connections.at(-1)!.frames;
-		expect(frames.map(f => f.type)).toEqual(["get_entries", "get_state", "prompt", "get_state"]);
+		expect(frames.map(f => f.type)).toEqual(["get_entries", "get_state", "prompt"]);
 		expect(frames[0]!.since).toBe("leaf-7");
 		expect(d.stdout.join("")).toBe("checking\nmissed answer\nnew answer\n");
 		expect(lines.join("")).toContain("· bash ls\n");
@@ -872,7 +873,7 @@ describe("replay after Ctrl-C", () => {
 		expect(await run(d.value)).toBe(0);
 		expect(d.notices).toEqual(["re-attached to host-bbbb"]);
 		const frames = h.connections.at(-1)!.frames;
-		expect(frames.map(f => f.type)).toEqual(["get_entries", "get_state", "prompt", "get_state"]);
+		expect(frames.map(f => f.type)).toEqual(["get_entries", "get_state", "prompt"]);
 		expect(frames[0]!.since).toBe("leaf-7");
 		expect(readPaneState(PANE, paneDir)?.bookmark).toBeUndefined();
 	});
@@ -893,12 +894,7 @@ describe("replay after Ctrl-C", () => {
 		const { chrome, lines } = chromeLines();
 		const d = deps(["next"], { chrome });
 		expect(await run(d.value)).toBe(0);
-		expect(h.connections.at(-1)!.frames.map(f => f.type)).toEqual([
-			"get_entries",
-			"get_state",
-			"prompt",
-			"get_state",
-		]);
+		expect(h.connections.at(-1)!.frames.map(f => f.type)).toEqual(["get_entries", "get_state", "prompt"]);
 		expect(d.stdout.join("")).toBe("new answer\n");
 		expect(lines.filter(line => line.includes("nothing to replay"))).toHaveLength(1);
 		expect(readPaneState(PANE, paneDir)?.bookmark).toBeUndefined();
@@ -911,7 +907,7 @@ describe("replay after Ctrl-C", () => {
 			startHost: async () => ({ instanceId: "host-bbbb" }),
 		});
 		expect(await run(d.value)).toBe(0);
-		expect(b.connections.at(-1)!.frames.map(f => f.type)).toEqual(["get_state", "prompt", "get_state"]);
+		expect(b.connections.at(-1)!.frames.map(f => f.type)).toEqual(["get_state", "prompt"]);
 		expect(readPaneState(PANE, paneDir)).toMatchObject({ instanceId: "host-bbbb" });
 		expect(readPaneState(PANE, paneDir)?.bookmark).toBeUndefined();
 	});
@@ -926,6 +922,8 @@ describe("replay after Ctrl-C", () => {
 describe("hostlink messages", () => {
 	const longText = `${"word ".repeat(40)}end\nsecond line`;
 	const gap = [
+		{ type: "custom_message", id: "g0", customType: "hostlink:incoming", content: "[from box] before the prompt" },
+		{ type: "message", id: "u1", message: { role: "user", content: "earlier prompt" } },
 		{ type: "custom_message", id: "g1", customType: "hostlink:incoming", content: "[from box] queued hello" },
 		{ type: "custom_message", id: "g2", customType: "other-notice", content: "not shown" },
 		{
@@ -965,9 +963,11 @@ describe("hostlink messages", () => {
 						status: "completed",
 						sessionSettled: true,
 					});
+				} else if (f.type === "attach_shell") {
+					c.send({ type: "response", id: f.id, command: f.type, success: true });
 				}
 			},
-			{ leafId: "leaf-9" },
+			{ leafId: "leaf-9", entries: gap },
 		);
 	}
 
@@ -976,7 +976,7 @@ describe("hostlink messages", () => {
 		return { chrome: new Chrome({ tty: false, write: t => lines.push(t) }), text: () => lines.join("") };
 	}
 
-	test("a live peer message and a peer_send print whole, escapes stripped, and the turn end is marked", async () => {
+	test("a live peer message and a peer_send print whole, escapes stripped", async () => {
 		await peerHost();
 		writePaneState(PANE, "host-aaaa", paneDir);
 		const { chrome, text } = captured();
@@ -985,31 +985,38 @@ describe("hostlink messages", () => {
 		expect(text()).toContain("[from box]\n  box[31m fresh\n");
 		expect(text()).toContain(`· peer_send\n[to peer]\n  ${"word ".repeat(40)}end\n  second line\n`);
 		expect(d.stdout.join("")).toBe("new answer\n");
-		expect(readPaneState(PANE, paneDir)?.peerSince).toBe("leaf-9");
 	});
 
-	test("the next prompt first prints only the hostlink traffic since the mark", async () => {
+	test("a prompt does not replay earlier hostlink traffic", async () => {
 		const h = await peerHost();
 		writePaneState(PANE, "host-aaaa", paneDir);
-		setPanePeerSince(PANE, "host-aaaa", "leaf-3", paneDir);
 		const { chrome, text } = captured();
 		const d = deps(["next"], { chrome });
 		expect(await run(d.value)).toBe(0);
-		const frames = h.connections.at(-1)!.frames;
-		expect(frames.map(f => f.type)).toEqual(["get_entries", "get_state", "prompt", "get_state"]);
-		expect(frames[0]!.since).toBe("leaf-3");
+		expect(h.connections.at(-1)!.frames.map(f => f.type)).not.toContain("get_entries");
+		expect(text()).not.toContain("queued hello");
+	});
+
+	test("attach prints only the hostlink traffic after the last user message", async () => {
+		const h = await peerHost();
+		writePaneState(PANE, "host-aaaa", paneDir);
+		const { chrome, text } = captured();
+		const d = deps(["/a"], { chrome });
+		expect(await run(d.value)).toBe(0);
+		const entriesFrame = h.connections.flatMap(c => c.frames).find(f => f.type === "get_entries");
+		expect(entriesFrame?.since).toBeUndefined();
 		const out = text();
-		expect(out.indexOf("[from box]\n  queued hello\n")).toBe(0);
+		expect(out).not.toContain("before the prompt");
+		expect(out).toContain("[from box]\n  queued hello\n");
 		expect(out).toContain("· peer_send\n[to peer]\n  pq9 answer\n");
 		expect(out).not.toContain("not shown");
 		expect(out).not.toContain("· bash");
-		expect(d.stdout.join("")).toBe("new answer\n");
+		expect(out.indexOf("queued hello")).toBeLessThan(out.indexOf("pq9 answer"));
 	});
 
-	test("a pending detach bookmark replays instead, peer messages included", async () => {
+	test("a pending detach bookmark replays the missed entries, peer messages included", async () => {
 		const h = await peerHost();
 		writePaneState(PANE, "host-aaaa", paneDir);
-		setPanePeerSince(PANE, "host-aaaa", "leaf-3", paneDir);
 		setPaneBookmark(PANE, "host-aaaa", "leaf-7", paneDir);
 		const { chrome, text } = captured();
 		const d = deps(["next"], { chrome });
@@ -1017,7 +1024,6 @@ describe("hostlink messages", () => {
 		const frames = h.connections.at(-1)!.frames;
 		expect(frames.filter(f => f.type === "get_entries").map(f => f.since)).toEqual(["leaf-7"]);
 		expect(text()).toContain("[from box]\n  queued hello\n");
-		expect(d.stdout.join("")).toBe("reply text stays out\nnew answer\n");
 	});
 });
 
@@ -1075,7 +1081,7 @@ describe("/plan", () => {
 		const d = deps(["/plan", "add", "auth"]);
 		expect(await run(d.value)).toBe(0);
 		const frames = h.connections.at(-1)!.frames;
-		expect(frames.map(f => f.type)).toEqual(["get_plan_state", "set_plan_mode", "get_state", "prompt", "get_state"]);
+		expect(frames.map(f => f.type)).toEqual(["get_plan_state", "set_plan_mode", "get_state", "prompt"]);
 		expect(frames[3]).toMatchObject({ message: "add auth", context: { paneCwd: "/pane/cwd" } });
 		expect(d.notices[0]).toBe("plan mode: on (local://PLAN.md)");
 		expect(d.stdout.join("")).toBe("the plan\n");
@@ -1175,7 +1181,7 @@ describe("approval mode", () => {
 		writePaneState(PANE, "host-aaaa", paneDir);
 		const d = deps(["--write", "fix", "it"], { stdin: "log" });
 		expect(await run(d.value)).toBe(0);
-		expect(types(h)).toEqual(["set_approval_mode", "get_state", "prompt", "get_state"]);
+		expect(types(h)).toEqual(["set_approval_mode", "get_state", "prompt"]);
 		expect(promptsOf(h)[0]).toMatchObject({ message: "fix it\n\nlog" });
 		expect(d.stdout.join("")).toBe("ok\n");
 	});
@@ -1203,7 +1209,7 @@ describe("approval mode", () => {
 		writePaneState(PANE, "host-aaaa", paneDir);
 		const d = deps(["why", "--yolo"]);
 		expect(await run(d.value)).toBe(0);
-		expect(types(h)).toEqual(["get_state", "prompt", "get_state"]);
+		expect(types(h)).toEqual(["get_state", "prompt"]);
 		expect(promptsOf(h)[0]).toMatchObject({ message: "why --yolo" });
 	});
 
@@ -1515,7 +1521,6 @@ describe("command chaining", () => {
 			"prompt:/model opus-5.5",
 			"get_state",
 			"prompt:do x",
-			"get_state",
 		]);
 		expect(d.stdout.join("")).toBe("earlier reply\ndid it\n");
 		expect(d.commandOutput).toEqual([]);
@@ -1554,14 +1559,14 @@ describe("command chaining", () => {
 		const d = deps(["/a", "/m", "opus", "go"]);
 		expect(await run(d.value)).toBe(0);
 		expect(d.picks).toHaveLength(1);
-		expect(shape(h)).toEqual(["get_state", "prompt:/model opus", "get_state", "prompt:go", "get_state"]);
+		expect(shape(h)).toEqual(["get_state", "prompt:/model opus", "get_state", "prompt:go"]);
 	});
 
 	test("single forms keep their behaviour", async () => {
 		const h = await chainHost("host-aaaa");
 		writePaneState(PANE, "host-aaaa", paneDir);
 		const cases: Array<[string[], string[]]> = [
-			[["/m"], ["get_state", "prompt:/model", "get_state"]],
+			[["/m"], ["get_state", "prompt:/model"]],
 			[
 				["/m", "opus"],
 				["get_state", "prompt:/model opus"],
@@ -1570,15 +1575,15 @@ describe("command chaining", () => {
 			[["--write"], ["set_approval_mode"]],
 			[
 				["--write", "text"],
-				["set_approval_mode", "get_state", "prompt:text", "get_state"],
+				["set_approval_mode", "get_state", "prompt:text"],
 			],
 			[
 				["why", "/m"],
-				["get_state", "prompt:why /m", "get_state"],
+				["get_state", "prompt:why /m"],
 			],
 			[
 				["/etc/hosts", "is", "broken"],
-				["get_state", "prompt:/etc/hosts is broken", "get_state"],
+				["get_state", "prompt:/etc/hosts is broken"],
 			],
 		];
 		for (const [argv, frames] of cases) {
@@ -1889,7 +1894,7 @@ describe("attachment", () => {
 		expect(await run(d.value)).toBe(0);
 		expect(readPaneState(PANE, paneDir)?.instanceId).toBe("host-bbbb");
 		const sent = b.connections.flatMap(c => c.frames);
-		expect(sent.map(f => f.type)).toEqual(["attach_shell", "get_state"]);
+		expect(sent.map(f => f.type)).toEqual(["attach_shell", "get_entries", "get_state"]);
 		expect(sent[0]).toEqual({ id: "attach", type: "attach_shell" });
 		expect(b.connections.find(c => c.frames.length > 0)?.auth.attachment).toBe(PANE);
 	});
@@ -1926,7 +1931,11 @@ describe("attachment", () => {
 		expect(await run(d.value)).toBe(0);
 		expect(d.picks).toHaveLength(1);
 		expect(d.notices).toContain("attached to host-aaaa");
-		expect(a.connections.flatMap(c => c.frames).map(f => f.type)).toEqual(["attach_shell", "get_state"]);
+		expect(a.connections.flatMap(c => c.frames).map(f => f.type)).toEqual([
+			"attach_shell",
+			"get_entries",
+			"get_state",
+		]);
 		expect(readPaneState(PANE, paneDir)?.instanceId).toBe("host-aaaa");
 	});
 
@@ -2331,7 +2340,11 @@ describe("bare /a into a running turn", () => {
 		);
 		const d = deps(["/a"]);
 		expect(await run(d.value)).toBe(0);
-		expect(h.connections.flatMap(c => c.frames).map(f => f.type)).toEqual(["attach_shell", "get_state"]);
+		expect(h.connections.flatMap(c => c.frames).map(f => f.type)).toEqual([
+			"attach_shell",
+			"get_entries",
+			"get_state",
+		]);
 		expect(d.stdout).toEqual([]);
 		expect(d.statuses).toEqual([]);
 	});
@@ -2348,8 +2361,8 @@ describe("bare /a into a running turn", () => {
 		const d = deps(["/a"], { chrome });
 		expect(await run(d.value)).toBe(0);
 		const frames = h.connections.flatMap(c => c.frames);
-		expect(frames.map(f => f.type)).toEqual(["attach_shell", "get_state", "get_entries"]);
-		expect(frames.find(f => f.type === "get_entries")?.limit).toBe(50);
+		expect(frames.map(f => f.type)).toEqual(["attach_shell", "get_entries", "get_state", "get_entries"]);
+		expect(frames.findLast(f => f.type === "get_entries")?.limit).toBe(50);
 		expect(frames.some(f => f.type === "prompt")).toBe(false);
 		const text = lines.join("");
 		expect(text).not.toContain("echo two");
@@ -2375,6 +2388,7 @@ describe("bare /a into a running turn", () => {
 		// The bookmark get_state was answered before exit, so the host has seen every frame.
 		expect(h.connections.flatMap(c => c.frames).map(f => f.type)).toEqual([
 			"attach_shell",
+			"get_entries",
 			"get_state",
 			"get_entries",
 			"get_state",
@@ -2629,7 +2643,11 @@ describe("subagents: /sub and /main", () => {
 		const d = deps(["/a"]);
 		expect(await run(d.value)).toBe(0);
 		expect(readPaneState(PANE, paneDir)?.subagent).toBeUndefined();
-		expect(h.connections.flatMap(c => c.frames).map(f => f.type)).toEqual(["attach_shell", "get_state"]);
+		expect(h.connections.flatMap(c => c.frames).map(f => f.type)).toEqual([
+			"attach_shell",
+			"get_entries",
+			"get_state",
+		]);
 	});
 
 	test("/f while bound is a usage error and the text is not sent", async () => {
