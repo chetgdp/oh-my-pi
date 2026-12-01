@@ -32,8 +32,6 @@ export interface TurnDeps {
 	forceExit: AbortSignal;
 	/** Stores the session leaf id read on detach, so the next `?` replays what this pane missed. */
 	saveBookmark(leafId: string): void;
-	/** Stores the session leaf id when a turn ends, so the next `?` prints the hostlink messages after it. */
-	savePeerSince?(leafId: string): void;
 	/** OSC 7501 root record; reported only once the agent runs, so host-only slash commands leave none. */
 	reportStatus(status: ProgramStatus): void;
 }
@@ -280,10 +278,6 @@ export async function runTurn(
 		chrome.stop();
 		const lastText = live.lastText;
 		if (lastText !== null) await deps.writeStdout(lastText.endsWith("\n") ? lastText : `${lastText}\n`);
-		if (deps.savePeerSince && result.agentInvoked !== false) {
-			const leafId = await readLeafId(socket, deps.forceExit);
-			if (leafId !== null) deps.savePeerSince(leafId);
-		}
 		if (result.status === "completed") {
 			report({ state: "done" });
 			return EXIT_OK;
@@ -522,22 +516,27 @@ export async function replayMissed(
 	return "replayed";
 }
 
+/** Recent entries scanned for the last user prompt; older hostlink traffic is not replayed. */
+const PEER_REPLAY_LIMIT = 200;
+
 /**
- * Prints the hostlink traffic after `since`: peer messages and this session's `peer_send`
- * calls. They arrive while no `?` is attached, so the next `?` shows them first.
+ * Prints the hostlink traffic after the last user prompt: peer messages and this session's
+ * `peer_send` calls, so an attach shows the same slice the transcript would.
  */
-export async function replayPeerMessages(
-	socket: HostSocket,
-	since: string,
-	deps: Pick<TurnDeps, "chrome">,
-): Promise<ReplayOutcome> {
-	socket.send({ id: PEER_REPLAY_ID, type: "get_entries", since });
+export async function replayPeerMessages(socket: HostSocket, deps: Pick<TurnDeps, "chrome">): Promise<ReplayOutcome> {
+	socket.send({ id: PEER_REPLAY_ID, type: "get_entries", limit: PEER_REPLAY_LIMIT });
 	const frame = await socket.response(PEER_REPLAY_ID);
-	if (frame === null) return "failed";
-	if (frame.success === false) return frame.code === "unknown_since" ? "unknown_since" : "failed";
+	if (frame === null || frame.success === false) return "failed";
 	const entries = (frame.data as { entries?: unknown } | undefined)?.entries;
 	if (!Array.isArray(entries)) return "replayed";
-	for (const entry of entries) {
+	let start = 0;
+	for (let i = entries.length - 1; i >= 0; i--) {
+		if (entryMessage(entries[i])?.role === "user") {
+			start = i + 1;
+			break;
+		}
+	}
+	for (const entry of entries.slice(start)) {
 		const peer = hostlinkText(entry);
 		if (peer !== null) {
 			deps.chrome.peerMessage(peer);
