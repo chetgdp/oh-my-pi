@@ -1100,7 +1100,7 @@ describe("transcript-model: injected rule rows", () => {
 		]);
 	});
 
-	it("shows an incoming hostlink message as a developer row", () => {
+	it("shows an incoming hostlink message as a peer row with the head stripped", () => {
 		resetFinishedEntryCache();
 		const peer: SessionEntry = {
 			id: "peer-c1",
@@ -1116,9 +1116,9 @@ describe("transcript-model: injected rule rows", () => {
 		const rows = buildTranscriptRows(state).filter(r => r.kind !== "user");
 		expect(rows).toEqual([
 			{
-				kind: "developer",
-				label: "hostlink message",
-				content: "[from box] box fresh",
+				kind: "peer",
+				peer: "box",
+				content: "box fresh",
 				timestamp: "2026-11-30T20:00:00.000Z",
 				id: "peer-c1",
 			},
