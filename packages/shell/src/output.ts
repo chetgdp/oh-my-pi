@@ -76,6 +76,7 @@ const TOOL_LINE_MAX = 120;
 const DIM = "\x1b[2m";
 const RESET = "\x1b[0m";
 const MESSAGE_COLOR = "\x1b[32m";
+const MESSAGE_TEXT_COLOR = "\x1b[33m";
 
 /** Tool-name color by effect: inspection cyan, execution magenta, mutation yellow, messaging green; other names stay plain. */
 const TOOL_FAMILY_COLOR: Record<string, string> = {
@@ -110,6 +111,8 @@ export interface ChromeOptions {
 	write?: (text: string) => void;
 	/** `shell.toolLines`: result lines under each tool line; 0 shows tool lines only. */
 	toolLines?: ToolLines;
+	/** Hostlink peer name for the `[to <peer>]` head over `peer_send` text. */
+	peerName?: string;
 }
 
 /** Kaomoji spinner and tool lines on stderr; without a terminal the spinner is append-only (face, then dots). */
@@ -123,6 +126,7 @@ export class Chrome {
 	readonly #columns: () => number;
 	readonly #write: (text: string) => void;
 	readonly #toolLines: ToolLines;
+	readonly #peerName: string;
 	#timer: NodeJS.Timeout | null = null;
 	#state: SpinnerState | null = null;
 	#shownAt = 0;
@@ -144,6 +148,7 @@ export class Chrome {
 		this.#columns = options.columns ?? (() => process.stderr.columns || 80);
 		this.#write = options.write ?? (text => process.stderr.write(text));
 		this.#toolLines = options.toolLines ?? "default";
+		this.#peerName = options.peerName ?? "peer";
 	}
 
 	start(): void {
@@ -198,7 +203,11 @@ export class Chrome {
 		}
 		const field = Object.hasOwn(MESSAGE_TOOL_FIELD, name) ? MESSAGE_TOOL_FIELD[name] : undefined;
 		const text = field && typeof args === "object" && args !== null ? (args as Record<string, unknown>)[field] : null;
-		if (typeof text === "string") this.#messageBody(text);
+		if (typeof text === "string") {
+			const head = `[to ${this.#peerName}]`;
+			this.line(this.#color ? `${MESSAGE_COLOR}${head}${RESET}` : head);
+			this.#messageBody(text);
+		}
 		this.#label = name;
 		const now = this.#now();
 		this.#state = pinTool(this.#state ?? initialState(now, this.#rng), name, now);
@@ -221,7 +230,8 @@ export class Chrome {
 	/** Every line of agent-written text, indented; control bytes stripped so it cannot drive the terminal. */
 	#messageBody(text: string): void {
 		for (const raw of text.replace(/\n+$/, "").split("\n")) {
-			this.line(`  ${raw.replaceAll("\t", "    ").replace(/[\x00-\x1f\x7f\x9b]/g, "")}`);
+			const clean = raw.replaceAll("\t", "    ").replace(/[\x00-\x1f\x7f\x9b]/g, "");
+			this.line(this.#color ? `  ${MESSAGE_TEXT_COLOR}${clean}${RESET}` : `  ${clean}`);
 		}
 	}
 

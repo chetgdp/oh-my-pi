@@ -6,6 +6,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { getAgentDir } from "@oh-my-pi/pi-utils";
+import { loadHostlinkConfig } from "@oh-my-pi/pi-coding-agent/hostlink/config";
 import {
 	type ApprovalMode,
 	type ChainStep,
@@ -1230,6 +1231,11 @@ export function resolveConfigOverlay(value: string, cwd: string, agentDir: strin
 	return candidates.find(file => fs.existsSync(file)) ?? null;
 }
 
+/** The configured hostlink peer, or undefined when this host has no valid link file. */
+function hostlinkPeerName(): string | undefined {
+	const result = loadHostlinkConfig(getAgentDir());
+	return result.kind === "ok" ? result.config.peer.name : undefined;
+}
 /** `omp host start --cwd <cwd> [--resume <file>] [--omem] [--config <file>]`; the last stdout line is the JSON result. */
 export async function startHostProcess(
 	cwd: string,
@@ -1304,7 +1310,7 @@ async function main(): Promise<never> {
 				notice: ttyUi.printNotice,
 			}),
 		writeCommandOutput: writeRaw,
-		chrome: new Chrome({ toolLines: toolLinesOf(config) }),
+		chrome: new Chrome({ toolLines: toolLinesOf(config), peerName: hostlinkPeerName() }),
 		interrupt: controller.signal,
 		forceExit: forceExit.signal,
 		reportStatus: programStatus ? ttyStatusReporter() : () => {},
