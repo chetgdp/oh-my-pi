@@ -6,7 +6,7 @@ import { RpcFrameEncoder } from "@oh-my-pi/pi-coding-agent/modes/rpc/rpc-frame";
 import { type MainDeps, run } from "../src/main";
 import type { ProgramStatus } from "../src/program-status";
 import { Chrome } from "../src/output";
-import { readPaneState, setPaneBookmark, setPaneSubagent, writePaneState } from "../src/pane-state";
+import { readPaneState, setPaneBookmark, setPanePeerSince, setPaneSubagent, writePaneState } from "../src/pane-state";
 import type { HostRow } from "../src/tty-ui";
 
 type Frame = Record<string, unknown>;
@@ -368,7 +368,7 @@ describe("one turn against a fake host", () => {
 			clientId: `shell-${PANE}`,
 			attachment: PANE,
 		});
-		expect(conn.frames.map(f => f.type)).toEqual(["get_state", "prompt", "extension_ui_response"]);
+		expect(conn.frames.map(f => f.type)).toEqual(["get_state", "prompt", "extension_ui_response", "get_state"]);
 		const prompt = conn.frames[1]!;
 		expect(prompt.message).toBe("what is this\n\npiped");
 		expect(prompt.context).toEqual({ paneCwd: "/pane/cwd" });
@@ -574,7 +574,13 @@ describe("one turn against a fake host", () => {
 		writePaneState(PANE, "host-aaaa", paneDir);
 		const d = deps(["hi"]);
 		expect(await run(d.value)).toBe(0);
-		expect(h.connections.at(-1)!.frames.map(f => f.type)).toEqual(["get_state", "prompt", "get_state", "prompt"]);
+		expect(h.connections.at(-1)!.frames.map(f => f.type)).toEqual([
+			"get_state",
+			"prompt",
+			"get_state",
+			"prompt",
+			"get_state",
+		]);
 		const [idle, steer] = promptsOf(h);
 		expect(idle!.context).toEqual({ paneCwd: "/pane/cwd" });
 		expect(steer).toEqual({ id: steer!.id, type: "prompt", message: "hi", streamingBehavior: "steer" });
@@ -849,7 +855,7 @@ describe("replay after Ctrl-C", () => {
 		const d = deps(["next"], { chrome });
 		expect(await run(d.value)).toBe(0);
 		const frames = h.connections.at(-1)!.frames;
-		expect(frames.map(f => f.type)).toEqual(["get_entries", "get_state", "prompt"]);
+		expect(frames.map(f => f.type)).toEqual(["get_entries", "get_state", "prompt", "get_state"]);
 		expect(frames[0]!.since).toBe("leaf-7");
 		expect(d.stdout.join("")).toBe("checking\nmissed answer\nnew answer\n");
 		expect(lines.join("")).toContain("· bash ls\n");
@@ -866,7 +872,7 @@ describe("replay after Ctrl-C", () => {
 		expect(await run(d.value)).toBe(0);
 		expect(d.notices).toEqual(["re-attached to host-bbbb"]);
 		const frames = h.connections.at(-1)!.frames;
-		expect(frames.map(f => f.type)).toEqual(["get_entries", "get_state", "prompt"]);
+		expect(frames.map(f => f.type)).toEqual(["get_entries", "get_state", "prompt", "get_state"]);
 		expect(frames[0]!.since).toBe("leaf-7");
 		expect(readPaneState(PANE, paneDir)?.bookmark).toBeUndefined();
 	});
@@ -887,7 +893,12 @@ describe("replay after Ctrl-C", () => {
 		const { chrome, lines } = chromeLines();
 		const d = deps(["next"], { chrome });
 		expect(await run(d.value)).toBe(0);
-		expect(h.connections.at(-1)!.frames.map(f => f.type)).toEqual(["get_entries", "get_state", "prompt"]);
+		expect(h.connections.at(-1)!.frames.map(f => f.type)).toEqual([
+			"get_entries",
+			"get_state",
+			"prompt",
+			"get_state",
+		]);
 		expect(d.stdout.join("")).toBe("new answer\n");
 		expect(lines.filter(line => line.includes("nothing to replay"))).toHaveLength(1);
 		expect(readPaneState(PANE, paneDir)?.bookmark).toBeUndefined();
@@ -900,7 +911,7 @@ describe("replay after Ctrl-C", () => {
 			startHost: async () => ({ instanceId: "host-bbbb" }),
 		});
 		expect(await run(d.value)).toBe(0);
-		expect(b.connections.at(-1)!.frames.map(f => f.type)).toEqual(["get_state", "prompt"]);
+		expect(b.connections.at(-1)!.frames.map(f => f.type)).toEqual(["get_state", "prompt", "get_state"]);
 		expect(readPaneState(PANE, paneDir)).toMatchObject({ instanceId: "host-bbbb" });
 		expect(readPaneState(PANE, paneDir)?.bookmark).toBeUndefined();
 	});
@@ -909,6 +920,104 @@ describe("replay after Ctrl-C", () => {
 		writePaneState(PANE, "host-aaaa", paneDir);
 		setPaneBookmark(PANE, "host-bbbb", "leaf-7", paneDir);
 		expect(readPaneState(PANE, paneDir)?.bookmark).toBeUndefined();
+	});
+});
+
+describe("hostlink messages", () => {
+	const longText = `${"word ".repeat(40)}end\nsecond line`;
+	const gap = [
+		{ type: "custom_message", id: "g1", customType: "hostlink:incoming", content: "[from box] queued hello" },
+		{ type: "custom_message", id: "g2", customType: "other-notice", content: "not shown" },
+		{
+			type: "message",
+			id: "g3",
+			message: {
+				role: "assistant",
+				content: [
+					{ type: "text", text: "reply text stays out" },
+					{ type: "toolCall", id: "t1", name: "peer_send", arguments: { text: "pq9 answer" } },
+					{ type: "toolCall", id: "t2", name: "bash", arguments: { command: "ls" } },
+				],
+			},
+		},
+	];
+
+	function peerHost(): Promise<FakeHost> {
+		return host(
+			"host-aaaa",
+			c => c.send(READY),
+			(c, f) => {
+				if (f.type === "get_entries") {
+					c.send({ type: "response", id: f.id, command: "get_entries", success: true, data: { entries: gap } });
+				} else if (f.type === "prompt") {
+					c.send({ type: "response", id: f.id, command: "prompt", success: true });
+					c.send({ type: "agent_start" });
+					c.send({
+						type: "message_end",
+						message: { role: "custom", customType: "hostlink:incoming", content: "[from box] box\x1b[31m fresh" },
+					});
+					c.send({ type: "tool_execution_start", toolName: "peer_send", args: { text: longText } });
+					c.send({ type: "message_end", message: assistant("new answer") });
+					c.send({
+						type: "prompt_result",
+						id: f.id,
+						agentInvoked: true,
+						status: "completed",
+						sessionSettled: true,
+					});
+				}
+			},
+			{ leafId: "leaf-9" },
+		);
+	}
+
+	function captured(): { chrome: Chrome; text: () => string } {
+		const lines: string[] = [];
+		return { chrome: new Chrome({ tty: false, write: t => lines.push(t) }), text: () => lines.join("") };
+	}
+
+	test("a live peer message and a peer_send print whole, escapes stripped, and the turn end is marked", async () => {
+		await peerHost();
+		writePaneState(PANE, "host-aaaa", paneDir);
+		const { chrome, text } = captured();
+		const d = deps(["hi"], { chrome });
+		expect(await run(d.value)).toBe(0);
+		expect(text()).toContain("[from box]\n  box[31m fresh\n");
+		expect(text()).toContain(`· peer_send\n  ${"word ".repeat(40)}end\n  second line\n`);
+		expect(d.stdout.join("")).toBe("new answer\n");
+		expect(readPaneState(PANE, paneDir)?.peerSince).toBe("leaf-9");
+	});
+
+	test("the next prompt first prints only the hostlink traffic since the mark", async () => {
+		const h = await peerHost();
+		writePaneState(PANE, "host-aaaa", paneDir);
+		setPanePeerSince(PANE, "host-aaaa", "leaf-3", paneDir);
+		const { chrome, text } = captured();
+		const d = deps(["next"], { chrome });
+		expect(await run(d.value)).toBe(0);
+		const frames = h.connections.at(-1)!.frames;
+		expect(frames.map(f => f.type)).toEqual(["get_entries", "get_state", "prompt", "get_state"]);
+		expect(frames[0]!.since).toBe("leaf-3");
+		const out = text();
+		expect(out.indexOf("[from box]\n  queued hello\n")).toBe(0);
+		expect(out).toContain("· peer_send\n  pq9 answer\n");
+		expect(out).not.toContain("not shown");
+		expect(out).not.toContain("· bash");
+		expect(d.stdout.join("")).toBe("new answer\n");
+	});
+
+	test("a pending detach bookmark replays instead, peer messages included", async () => {
+		const h = await peerHost();
+		writePaneState(PANE, "host-aaaa", paneDir);
+		setPanePeerSince(PANE, "host-aaaa", "leaf-3", paneDir);
+		setPaneBookmark(PANE, "host-aaaa", "leaf-7", paneDir);
+		const { chrome, text } = captured();
+		const d = deps(["next"], { chrome });
+		expect(await run(d.value)).toBe(0);
+		const frames = h.connections.at(-1)!.frames;
+		expect(frames.filter(f => f.type === "get_entries").map(f => f.since)).toEqual(["leaf-7"]);
+		expect(text()).toContain("[from box]\n  queued hello\n");
+		expect(d.stdout.join("")).toBe("reply text stays out\nnew answer\n");
 	});
 });
 
@@ -966,7 +1075,7 @@ describe("/plan", () => {
 		const d = deps(["/plan", "add", "auth"]);
 		expect(await run(d.value)).toBe(0);
 		const frames = h.connections.at(-1)!.frames;
-		expect(frames.map(f => f.type)).toEqual(["get_plan_state", "set_plan_mode", "get_state", "prompt"]);
+		expect(frames.map(f => f.type)).toEqual(["get_plan_state", "set_plan_mode", "get_state", "prompt", "get_state"]);
 		expect(frames[3]).toMatchObject({ message: "add auth", context: { paneCwd: "/pane/cwd" } });
 		expect(d.notices[0]).toBe("plan mode: on (local://PLAN.md)");
 		expect(d.stdout.join("")).toBe("the plan\n");
@@ -1066,7 +1175,7 @@ describe("approval mode", () => {
 		writePaneState(PANE, "host-aaaa", paneDir);
 		const d = deps(["--write", "fix", "it"], { stdin: "log" });
 		expect(await run(d.value)).toBe(0);
-		expect(types(h)).toEqual(["set_approval_mode", "get_state", "prompt"]);
+		expect(types(h)).toEqual(["set_approval_mode", "get_state", "prompt", "get_state"]);
 		expect(promptsOf(h)[0]).toMatchObject({ message: "fix it\n\nlog" });
 		expect(d.stdout.join("")).toBe("ok\n");
 	});
@@ -1094,7 +1203,7 @@ describe("approval mode", () => {
 		writePaneState(PANE, "host-aaaa", paneDir);
 		const d = deps(["why", "--yolo"]);
 		expect(await run(d.value)).toBe(0);
-		expect(types(h)).toEqual(["get_state", "prompt"]);
+		expect(types(h)).toEqual(["get_state", "prompt", "get_state"]);
 		expect(promptsOf(h)[0]).toMatchObject({ message: "why --yolo" });
 	});
 
@@ -1406,6 +1515,7 @@ describe("command chaining", () => {
 			"prompt:/model opus-5.5",
 			"get_state",
 			"prompt:do x",
+			"get_state",
 		]);
 		expect(d.stdout.join("")).toBe("earlier reply\ndid it\n");
 		expect(d.commandOutput).toEqual([]);
@@ -1444,14 +1554,14 @@ describe("command chaining", () => {
 		const d = deps(["/a", "/m", "opus", "go"]);
 		expect(await run(d.value)).toBe(0);
 		expect(d.picks).toHaveLength(1);
-		expect(shape(h)).toEqual(["get_state", "prompt:/model opus", "get_state", "prompt:go"]);
+		expect(shape(h)).toEqual(["get_state", "prompt:/model opus", "get_state", "prompt:go", "get_state"]);
 	});
 
 	test("single forms keep their behaviour", async () => {
 		const h = await chainHost("host-aaaa");
 		writePaneState(PANE, "host-aaaa", paneDir);
 		const cases: Array<[string[], string[]]> = [
-			[["/m"], ["get_state", "prompt:/model"]],
+			[["/m"], ["get_state", "prompt:/model", "get_state"]],
 			[
 				["/m", "opus"],
 				["get_state", "prompt:/model opus"],
@@ -1460,15 +1570,15 @@ describe("command chaining", () => {
 			[["--write"], ["set_approval_mode"]],
 			[
 				["--write", "text"],
-				["set_approval_mode", "get_state", "prompt:text"],
+				["set_approval_mode", "get_state", "prompt:text", "get_state"],
 			],
 			[
 				["why", "/m"],
-				["get_state", "prompt:why /m"],
+				["get_state", "prompt:why /m", "get_state"],
 			],
 			[
 				["/etc/hosts", "is", "broken"],
-				["get_state", "prompt:/etc/hosts is broken"],
+				["get_state", "prompt:/etc/hosts is broken", "get_state"],
 			],
 		];
 		for (const [argv, frames] of cases) {

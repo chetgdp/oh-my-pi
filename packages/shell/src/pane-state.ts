@@ -14,6 +14,11 @@ export interface PaneState {
 	 */
 	bookmark?: string;
 	/**
+	 * Session leaf id when the last `?` ended; the next `?` prints the hostlink peer messages
+	 * that arrived after it, which no pane was attached to see. Optional within version 1.
+	 */
+	peerSince?: string;
+	/**
 	 * Session id of the bound instance, so a pane whose instance died re-attaches to whatever
 	 * live process now serves that session. Optional within version 1: older files lack it.
 	 */
@@ -58,6 +63,7 @@ export function readPaneState(paneKey: string, dir: string = paneStateDir()): Pa
 	if (typeof o.clientId !== "string" || o.clientId.length === 0) return null;
 	const state: PaneState = { version: PANE_STATE_VERSION, instanceId: o.instanceId, clientId: o.clientId };
 	if (typeof o.bookmark === "string" && o.bookmark.length > 0) state.bookmark = o.bookmark;
+	if (typeof o.peerSince === "string" && o.peerSince.length > 0) state.peerSince = o.peerSince;
 	if (typeof o.sessionId === "string" && o.sessionId.length > 0) state.sessionId = o.sessionId;
 	const subagent = o.subagent;
 	if (typeof subagent === "object" && subagent !== null) {
@@ -87,6 +93,7 @@ export function writePaneState(
 		previous?.instanceId === instanceId ||
 		(sessionId !== undefined && sessionId !== null && previous?.sessionId === sessionId);
 	if (sameTarget && previous?.bookmark !== undefined) state.bookmark = previous.bookmark;
+	if (sameTarget && previous?.peerSince !== undefined) state.peerSince = previous.peerSince;
 	persist(paneKey, state, dir);
 	return state;
 }
@@ -105,6 +112,25 @@ export function setPaneBookmark(
 		delete state.bookmark;
 	} else {
 		state.bookmark = bookmark;
+	}
+	persist(paneKey, state, dir);
+}
+
+/** Sets (or with null clears) the peer-message mark; ignored unless the pane is attached to `instanceId`. */
+export function setPanePeerSince(
+	paneKey: string,
+	instanceId: string,
+	leafId: string | null,
+	dir: string = paneStateDir(),
+): void {
+	const state = readPaneState(paneKey, dir);
+	if (state?.instanceId !== instanceId) return;
+	if (leafId === null) {
+		if (state.peerSince === undefined) return;
+		delete state.peerSince;
+	} else {
+		if (state.peerSince === leafId) return;
+		state.peerSince = leafId;
 	}
 	persist(paneKey, state, dir);
 }

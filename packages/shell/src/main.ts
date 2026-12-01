@@ -28,6 +28,7 @@ import {
 	paneStateDir,
 	readPaneState,
 	setPaneBookmark,
+	setPanePeerSince,
 	setPaneSubagent,
 	writePaneState,
 } from "./pane-state";
@@ -51,7 +52,17 @@ import { type ProgramStatus, ttyStatusReporter } from "./program-status";
 import { emitOutput, loadRenderCommand, runRenderCommand } from "./render";
 import { printSubagentTranscript, subagentRow, type SubagentRow, streamSubagentEvents } from "./subagents";
 import { parseToolList, renderToolTable } from "./tools";
-import { buildPromptRequest, EXIT_FAIL, EXIT_OK, printLastText, replayMissed, runTurn, watchRunningTurn } from "./turn";
+import {
+	buildPromptRequest,
+	EXIT_FAIL,
+	EXIT_OK,
+	printLastText,
+	replayMissed,
+	replayPeerMessages,
+	runTurn,
+	watchRunningTurn,
+	type TurnDeps,
+} from "./turn";
 
 const EXIT_USAGE = 2;
 /** Matches `omp host stop`: how long a stopped session may stay published before `/stop` reports it. */
@@ -249,12 +260,10 @@ export async function run(deps: MainDeps): Promise<number> {
 			};
 			if (!(await runChain(socket, steps, turnDeps))) return EXIT_FAIL;
 			if (prompt === null) return EXIT_OK;
-			return await runTurn(
-				socket,
-				buildPromptRequest(prompt, deps.cwd),
-				command.followUp ? "followUp" : "steer",
-				turnDeps,
-			);
+			return await runTurn(socket, buildPromptRequest(prompt, deps.cwd), command.followUp ? "followUp" : "steer", {
+				...turnDeps,
+				savePeerSince: peerMark(paneKey, connected.instanceId, deps),
+			});
 		});
 	}
 	if (exportRequest?.html) {
@@ -276,6 +285,7 @@ export async function run(deps: MainDeps): Promise<number> {
 			runPlan(socket, prompt, {
 				...deps,
 				saveBookmark: leafId => setPaneBookmark(paneKey, connected.instanceId, leafId, deps.paneDir),
+				savePeerSince: peerMark(paneKey, connected.instanceId, deps),
 			}),
 		);
 	}
@@ -335,8 +345,14 @@ export async function run(deps: MainDeps): Promise<number> {
 		return await runTurn(socket, request, command.followUp ? "followUp" : "steer", {
 			...deps,
 			saveBookmark: leafId => setPaneBookmark(paneKey, connected.instanceId, leafId, deps.paneDir),
+			savePeerSince: peerMark(paneKey, connected.instanceId, deps),
 		});
 	});
+}
+
+/** `savePeerSince` for a prompt turn on `instanceId`. */
+function peerMark(paneKey: string, instanceId: string, deps: MainDeps): (leafId: string) => void {
+	return leafId => setPanePeerSince(paneKey, instanceId, leafId, deps.paneDir);
 }
 
 /**
@@ -525,7 +541,7 @@ async function requestData(socket: HostSocket, frame: Frame, deps: MainDeps): Pr
 async function runPlan(
 	socket: HostSocket,
 	prompt: string | null,
-	deps: MainDeps & { saveBookmark(leafId: string): void },
+	deps: MainDeps & Pick<TurnDeps, "saveBookmark" | "savePeerSince">,
 ): Promise<number> {
 	const current = (await requestData(socket, { id: PLAN_STATE_ID, type: "get_plan_state" }, deps)) as {
 		state?: RpcPlanState;
@@ -1001,10 +1017,20 @@ async function withHost(
 /**
  * Prints what this pane missed since Ctrl-C detached it, once: the bookmark is
  * cleared before the fetch so a failing replay or command never repeats it.
+ * Without a bookmark, prints the hostlink messages that arrived since the last `?`.
  */
 async function replayBookmark(socket: HostSocket, deps: MainDeps, paneKey: string, host: RpcHostEntry): Promise<void> {
 	const state = readPaneState(paneKey, deps.paneDir);
-	if (state?.instanceId !== host.instanceId || state.bookmark === undefined) return;
+	if (state?.instanceId !== host.instanceId) return;
+	if (state.bookmark === undefined) {
+		if (state.peerSince === undefined) return;
+		setPanePeerSince(paneKey, host.instanceId, null, deps.paneDir);
+		// A session that moved on (`/new`, branch switch) has no peer gap to show.
+		if ((await replayPeerMessages(socket, state.peerSince, deps)) === "failed") {
+			deps.chrome.line("omp-shell: could not read hostlink messages since the last prompt");
+		}
+		return;
+	}
 	setPaneBookmark(paneKey, host.instanceId, null, deps.paneDir);
 	const outcome = await replayMissed(socket, state.bookmark, deps);
 	if (outcome === "unknown_since") deps.chrome.line("omp-shell: the session moved on; nothing to replay since detach");

@@ -15,6 +15,9 @@ const REPLAY_ID = "shell-replay";
 const STATE_ID = "shell-state";
 const COMPACT_STATE_ID = "shell-compact-state";
 const COMPACT_DONE_ID = "shell-compact-done";
+const PEER_REPLAY_ID = "shell-peer-replay";
+/** `customType` of an incoming hostlink message (coding-agent `HOSTLINK_INCOMING_CUSTOM_TYPE`). */
+const HOSTLINK_INCOMING = "hostlink:incoming";
 
 export interface TurnDeps {
 	answerUiRequest(req: Record<string, unknown>): Promise<Record<string, unknown>>;
@@ -29,6 +32,8 @@ export interface TurnDeps {
 	forceExit: AbortSignal;
 	/** Stores the session leaf id read on detach, so the next `?` replays what this pane missed. */
 	saveBookmark(leafId: string): void;
+	/** Stores the session leaf id when a turn ends, so the next `?` prints the hostlink messages after it. */
+	savePeerSince?(leafId: string): void;
 	/** OSC 7501 root record; reported only once the agent runs, so host-only slash commands leave none. */
 	reportStatus(status: ProgramStatus): void;
 }
@@ -275,6 +280,10 @@ export async function runTurn(
 		chrome.stop();
 		const lastText = live.lastText;
 		if (lastText !== null) await deps.writeStdout(lastText.endsWith("\n") ? lastText : `${lastText}\n`);
+		if (deps.savePeerSince && result.agentInvoked !== false) {
+			const leafId = await readLeafId(socket, deps.forceExit);
+			if (leafId !== null) deps.savePeerSince(leafId);
+		}
 		if (result.status === "completed") {
 			report({ state: "done" });
 			return EXIT_OK;
@@ -320,9 +329,12 @@ class LiveView {
 			case "agent_start":
 				this.#report({ state: "working" });
 				break;
-			case "message_end":
+			case "message_end": {
+				const peer = hostlinkText(frame.message);
+				if (peer !== null) chrome.peerMessage(peer);
 				this.lastText = assistantText(frame.message) ?? this.lastText;
 				break;
+			}
 			case "agent_end":
 				// Each run's reply prints when the run ends: background work can wake the agent
 				// for more runs before the session settles, and every reply answers something.
@@ -469,7 +481,7 @@ function entryMessage(entry: unknown): Record<string, unknown> | null {
 }
 
 /** `get_state` leaf id; null on a second Ctrl-C, a closed socket, a failure, or a host without `leafId`. */
-async function readLeafId(socket: HostSocket, forceExit: AbortSignal): Promise<string | null> {
+export async function readLeafId(socket: HostSocket, forceExit: AbortSignal): Promise<string | null> {
 	if (forceExit.aborted) return null;
 	const forced = Promise.withResolvers<"force">();
 	const onForce = () => forced.resolve("force");
@@ -510,6 +522,55 @@ export async function replayMissed(
 	return "replayed";
 }
 
+/**
+ * Prints the hostlink traffic after `since`: peer messages and this session's `peer_send`
+ * calls. They arrive while no `?` is attached, so the next `?` shows them first.
+ */
+export async function replayPeerMessages(
+	socket: HostSocket,
+	since: string,
+	deps: Pick<TurnDeps, "chrome">,
+): Promise<ReplayOutcome> {
+	socket.send({ id: PEER_REPLAY_ID, type: "get_entries", since });
+	const frame = await socket.response(PEER_REPLAY_ID);
+	if (frame === null) return "failed";
+	if (frame.success === false) return frame.code === "unknown_since" ? "unknown_since" : "failed";
+	const entries = (frame.data as { entries?: unknown } | undefined)?.entries;
+	if (!Array.isArray(entries)) return "replayed";
+	for (const entry of entries) {
+		const peer = hostlinkText(entry);
+		if (peer !== null) {
+			deps.chrome.peerMessage(peer);
+			continue;
+		}
+		const message = entryMessage(entry);
+		if (message?.role !== "assistant" || !Array.isArray(message.content)) continue;
+		for (const block of message.content) {
+			if (typeof block !== "object" || block === null) continue;
+			const b = block as Record<string, unknown>;
+			if (b.type === "toolCall" && b.name === "peer_send") deps.chrome.tool("peer_send", b.arguments);
+		}
+	}
+	return "replayed";
+}
+
+/** Text of a hostlink peer message, as a live `custom` message or a `custom_message` entry; null otherwise. */
+function hostlinkText(value: unknown): string | null {
+	if (typeof value !== "object" || value === null) return null;
+	const v = value as Record<string, unknown>;
+	if (v.customType !== HOSTLINK_INCOMING) return null;
+	if (v.role !== "custom" && v.type !== "custom_message") return null;
+	if (typeof v.content === "string") return v.content;
+	if (!Array.isArray(v.content)) return null;
+	const texts: string[] = [];
+	for (const block of v.content) {
+		if (typeof block !== "object" || block === null) continue;
+		const b = block as Record<string, unknown>;
+		if (b.type === "text" && typeof b.text === "string") texts.push(b.text);
+	}
+	return texts.length > 0 ? texts.join("\n") : null;
+}
+
 /** Prints session entries the way a turn shows them: assistant text on stdout, tools as chrome lines. */
 export async function printTranscriptEntries(
 	entries: readonly unknown[],
@@ -519,6 +580,11 @@ export async function printTranscriptEntries(
 }
 
 async function replayEntry(entry: unknown, deps: Pick<TurnDeps, "chrome" | "writeStdout">): Promise<void> {
+	const peer = hostlinkText(entry);
+	if (peer !== null) {
+		deps.chrome.peerMessage(peer);
+		return;
+	}
 	const message = entryMessage(entry);
 	if (message === null) return;
 	if (message.role === "assistant") {
