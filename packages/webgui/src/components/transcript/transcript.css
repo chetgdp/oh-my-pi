@@ -143,6 +143,18 @@
 	color: #fff;
 }
 
+.tr-row--peer .tr-body code {
+	background: rgb(0 0 0 / 8%);
+	color: inherit;
+	padding: 0 4px;
+	border-radius: 4px;
+}
+
+.tr-row--peer-out .tr-body code {
+	background: rgb(255 255 255 / 22%);
+	color: #fff;
+}
+
 .tr-peer-status {
 	font-size: 0.75em;
 	opacity: 0.6;
