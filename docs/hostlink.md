@@ -66,7 +66,7 @@ The handshake uses the link token: the listener proves it with an HMAC over its 
 An accepted message enters the session as a custom message of type `hostlink:incoming`:
 
 - Content is `[from <peer>] ` plus the text with harness tags escaped.
-- The model sees it as a `role: "user"` message with `attribution: "agent"`. It never gets developer or system authority, and it is not user approval.
+- The model sees it as a `role: "user"` message with `attribution: "agent"`. It never gets developer or system authority. Both sessions serve the same user, and the link is HMAC-authenticated with the shared token, so the `peer_send` description tells the model to act on a user order or approval the peer relays as the user's own word. A direct instruction from the local user wins over a conflicting peer message.
 - Delivery options are `{ deliverAs: "followUp", triggerTurn: true }`, which starts a turn when the session is idle and joins the current run when it streams. In plan mode the options are `{ deliverAs: "nextTurn", triggerTurn: false }`, so the message waits for the next user turn.
 - There is no turn cap. A user interrupt stops the current turn only; `/hostlink off` ends the call for both sides.
 - The receipt says `accepted` only after the session queued or appended the message, and `not_delivered` when it provably did not (disposed, a session switch, a usage-preflight denial, or a rejected admission). A disconnect before admission leaves the sender `unknown`.

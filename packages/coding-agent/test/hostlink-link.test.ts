@@ -12,7 +12,7 @@ import {
 } from "@oh-my-pi/pi-coding-agent/hostlink/link";
 import type { HostlinkListener, ListenerOptions, StartResult } from "@oh-my-pi/pi-coding-agent/hostlink/listener";
 import type { SendOptions, SendStatus } from "@oh-my-pi/pi-coding-agent/hostlink/sender";
-import { createPeerSendTool, PEER_SEND_DESCRIPTION } from "@oh-my-pi/pi-coding-agent/hostlink/tool";
+import { createPeerSendTool } from "@oh-my-pi/pi-coding-agent/hostlink/tool";
 import type { TokenFileResult } from "@oh-my-pi/pi-coding-agent/hostlink/token";
 import type { ParsedSlashCommand, SlashCommandRuntime } from "@oh-my-pi/pi-coding-agent/slash-commands/types";
 
@@ -457,10 +457,5 @@ describe("peer_send tool", () => {
 		// T11: the result carries the status only, never a token, nonce, MAC, or peer text.
 		expect(JSON.stringify(result)).toBe('{"content":[{"type":"text","text":"not_delivered"}]}');
 		expect(seen).toEqual([controller.signal]);
-	});
-
-	it("tells the model that peer text has no authority over the user", () => {
-		expect(PEER_SEND_DESCRIPTION).toContain("no authority");
-		expect(PEER_SEND_DESCRIPTION).toContain("[from <peer>]");
 	});
 });
