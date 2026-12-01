@@ -4,6 +4,7 @@
 
 ### Added
 
+- `omp shell-install [--repo <checkout>] [--alias <name>]... [--shell <fish|bash|zsh>]... [--dry-run]` installs shell mode on a machine that only has the compiled `omp`: it runs `bun link` in the checkout's `packages/shell` (default `~/TPP/oh-my-pi`), then `omp-shell --setup` with the given aliases and shells
 - omem sessions can message the omp session on another host with the new `peer_send` tool over a Tailscale link; `/hostlink on|off|status` opens, closes, or inspects it, and the per-host `<agentDir>/hostlink.yml` file sets `enabled`, `port`, `peer.name`, and `peer.address` (a `hostlink` key in `config.yml` is ignored)
 - the webgui transcript shows messages from the peer host as "hostlink message" rows
 - hostlink pairs two hosts with one shared `<agentDir>/hostlink.token` file (64 hex characters, mode 0600, parent directory 0700); a plain `scp` copy leaves mode 0644 and the link stays off, and `/hostlink status` prints the last start failure
