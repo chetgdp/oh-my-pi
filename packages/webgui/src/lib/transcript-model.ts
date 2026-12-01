@@ -864,6 +864,15 @@ export interface DeveloperItem {
 	id: string;
 }
 
+/** A message from the hostlink peer machine's agent, a third speaker beside user and assistant. */
+export interface PeerItem {
+	kind: "peer";
+	peer: string;
+	content: string;
+	timestamp: string;
+	id: string;
+}
+
 export interface DividerItem {
 	kind: "divider";
 	label: string;
@@ -896,6 +905,7 @@ export type RowItem =
 	| ThinkingItem
 	| ToolCallItem
 	| DeveloperItem
+	| PeerItem
 	| DividerItem
 	| MarkerItem
 	| StopItem
@@ -1171,10 +1181,11 @@ function getFinishedEntryItems(
 					? entry.content
 					: entry.content.map(block => (block.type === "text" ? block.text : "")).join("");
 			if (entry.customType === "hostlink:incoming") {
+				const head = /^\[from ([^\]]+)\] ?/.exec(content);
 				items.push({
-					kind: "developer",
-					label: "hostlink message",
-					content,
+					kind: "peer",
+					peer: head?.[1] ?? "peer",
+					content: head ? content.slice(head[0].length) : content,
 					timestamp: entry.timestamp,
 					id: entryKey,
 				});

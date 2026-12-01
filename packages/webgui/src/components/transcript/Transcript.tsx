@@ -7,6 +7,7 @@ import { type BrowserResizeObserver, browserWindow } from "../../lib/dom";
 import { Markdown } from "./Markdown";
 import { ToolCard } from "./ToolCard";
 import type { ToolRenderHost } from "./tool-views/types";
+import { PeerRow, PeerSendRow } from "./rows/PeerRow";
 import { DeveloperRow } from "./rows/DeveloperRow";
 import { ThinkingRow } from "./rows/ThinkingRow";
 import { UserRow } from "./rows/UserRow";
@@ -21,6 +22,7 @@ export {
 	type ThinkingItem,
 	type ToolCallItem,
 	type DeveloperItem,
+	type PeerItem,
 	type DividerItem,
 	type MarkerItem,
 	type StopItem,
@@ -96,6 +98,8 @@ const RowRenderer = memo(function RowRenderer({
 		case "thinking":
 			return <ThinkingRow text={item.text} expandAll={expandAll} />;
 		case "tool-call":
+			if (item.name === "peer_send")
+				return <PeerSendRow args={item.args} result={item.result} running={item.running} />;
 			return (
 				<div className="tr-row tr-row--assistant">
 					<div className="tr-body">
@@ -115,6 +119,8 @@ const RowRenderer = memo(function RowRenderer({
 					</div>
 				</div>
 			);
+		case "peer":
+			return <PeerRow label={item.peer} content={item.content} timestamp={item.timestamp} />;
 		case "developer":
 			return <DeveloperRow content={item.content} timestamp={item.timestamp} label={item.label} />;
 		case "divider":
