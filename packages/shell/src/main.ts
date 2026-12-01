@@ -35,6 +35,7 @@ import {
 import { readRpcHost } from "@oh-my-pi/pi-coding-agent/modes/rpc/rpc-registry";
 import type { RpcSessionState } from "@oh-my-pi/pi-coding-agent/modes/rpc/rpc-types";
 import type { SessionStats } from "@oh-my-pi/pi-coding-agent/session/agent-session-types";
+import { listConfigOverlays, overlayDir, resolveConfigOverlay } from "@oh-my-pi/pi-coding-agent/config/overlays";
 import { resolveLiveSession, stopRpcSession } from "@oh-my-pi/pi-coding-agent/modes/rpc/rpc-session-list";
 import { hostKind, hostRow, listLiveHosts, type RpcHostEntry, readLiveHost } from "./registry";
 import { listPastSessions, resolvePastSession, sessionRow } from "./sessions";
@@ -1181,41 +1182,6 @@ async function runStop(deps: MainDeps, paneKey: string | null, query: string | u
 	if (paneKey !== null && bound?.instanceId === target.instanceId) clearPaneState(paneKey, deps.paneDir);
 	deps.printNotice(`stopped ${label}`);
 	return EXIT_OK;
-}
-
-const OVERLAY_EXTENSIONS = [".yml", ".yaml", ".json"];
-
-export function overlayDir(agentDir: string): string {
-	return path.join(agentDir, "overlays");
-}
-
-/** Overlay names in `<agentDir>/overlays`, sorted, extensions stripped. */
-export function listConfigOverlays(agentDir: string): string[] {
-	let entries: string[];
-	try {
-		entries = fs.readdirSync(overlayDir(agentDir));
-	} catch {
-		return [];
-	}
-	const names = new Set<string>();
-	for (const entry of entries) {
-		const ext = path.extname(entry);
-		if (OVERLAY_EXTENSIONS.includes(ext)) names.add(entry.slice(0, -ext.length));
-	}
-	return [...names].sort();
-}
-
-/**
- * `--config` value to an absolute overlay file, or null when none exists. A bare name
- * (`ompus`) means `<agentDir>/overlays/ompus.yml|.yaml|.json`; anything with a slash or
- * extension is a path from the pane cwd.
- */
-export function resolveConfigOverlay(value: string, cwd: string, agentDir: string): string | null {
-	const candidates =
-		value.includes("/") || /\.(ya?ml|json)$/.test(value)
-			? [path.resolve(cwd, value)]
-			: OVERLAY_EXTENSIONS.map(ext => path.join(overlayDir(agentDir), `${value}${ext}`));
-	return candidates.find(file => fs.existsSync(file)) ?? null;
 }
 
 /** The configured hostlink peer, or undefined when this host has no valid link file. */

@@ -8,11 +8,19 @@ import { isEnoent } from "@oh-my-pi/pi-utils/fs-error";
 import { expandTilde } from "@oh-my-pi/pi-utils/path";
 import { isRecord } from "@oh-my-pi/pi-utils/type-guards";
 import { YAML } from "bun";
+import { getAgentDir } from "@oh-my-pi/pi-utils/dirs";
+import { resolveConfigOverlay } from "./overlays";
 
-/** Overlay files in merge order: `PI_CONFIG_FILES` entries, then `files` (the `--config` values), resolved against `cwd`. */
-export function configOverlayPaths(cwd: string, files: readonly string[] = []): string[] {
+/** Overlay files in merge order: `PI_CONFIG_FILES` entries, then `files` (the `--config` values), resolved against `cwd`; bare names resolve from `<agentDir>/overlays`. */
+export function configOverlayPaths(
+	cwd: string,
+	files: readonly string[] = [],
+	agentDir: string = getAgentDir(),
+): string[] {
 	const env = process.env.PI_CONFIG_FILES?.split(path.delimiter).filter(Boolean) ?? [];
-	return [...env, ...files].map(file => path.resolve(cwd, expandTilde(file)));
+	return [...env, ...files].map(
+		file => resolveConfigOverlay(file, cwd, agentDir) ?? path.resolve(cwd, expandTilde(file)),
+	);
 }
 
 /**
