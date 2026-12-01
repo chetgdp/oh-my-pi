@@ -1166,6 +1166,20 @@ function getFinishedEntryItems(
 			break;
 		}
 		case "custom_message": {
+			const content =
+				typeof entry.content === "string"
+					? entry.content
+					: entry.content.map(block => (block.type === "text" ? block.text : "")).join("");
+			if (entry.customType === "hostlink:incoming") {
+				items.push({
+					kind: "developer",
+					label: "hostlink message",
+					content,
+					timestamp: entry.timestamp,
+					id: entryKey,
+				});
+				break;
+			}
 			if (entry.customType !== "ttsr-injection") break;
 			const details = entry.details;
 			const rules =
@@ -1175,10 +1189,7 @@ function getFinishedEntryItems(
 			items.push({
 				kind: "developer",
 				label: `rule interrupt: ${rules.join(", ")}`,
-				content:
-					typeof entry.content === "string"
-						? entry.content
-						: entry.content.map(block => (block.type === "text" ? block.text : "")).join(""),
+				content,
 				timestamp: entry.timestamp,
 				id: entryKey,
 			});

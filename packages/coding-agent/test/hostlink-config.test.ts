@@ -49,37 +49,40 @@ describe("hostlink config source", () => {
 		tempDir = undefined;
 	});
 
-	it("reads only the agent directory file, never the project layer", () => {
+	it("reads hostlink.yml in the agent directory, never config.yml, overlays, or the project layer", () => {
 		tempDir = TempDir.createSync("@pi-hostlink-config-");
 		const agentDir = path.join(tempDir.path(), "agent");
 		const projectDir = path.join(tempDir.path(), "project");
 		fs.mkdirSync(agentDir);
 		fs.mkdirSync(path.join(projectDir, ".omp"), { recursive: true });
 		fs.writeFileSync(
-			path.join(agentDir, "config.yml"),
+			path.join(agentDir, "hostlink.yml"),
+			`enabled: false\npeer:\n  name: box\n  address: 100.117.155.57\n`,
+		);
+		const other = `hostlink:\n  enabled: true\n  peer:\n    name: pq9\n    address: 100.92.152.101\n`;
+		fs.writeFileSync(path.join(agentDir, "config.yml"), other);
+		fs.writeFileSync(path.join(agentDir, "overlay.yml"), other);
+		fs.writeFileSync(path.join(projectDir, ".omp", "config.yml"), other);
+		fs.writeFileSync(path.join(projectDir, ".omp", "hostlink.yml"), "enabled: true\n");
+		expect(loadHostlinkConfig(agentDir)).toEqual({
+			kind: "ok",
+			config: { enabled: false, port: 47600, peer: PEER },
+		});
+	});
+
+	it("ignores a hostlink block left in config.yml", () => {
+		tempDir = TempDir.createSync("@pi-hostlink-config-");
+		fs.writeFileSync(
+			path.join(tempDir.path(), "config.yml"),
 			`hostlink:\n  enabled: true\n  peer:\n    name: box\n    address: 100.117.155.57\n`,
 		);
-		// A project layer that turns the link on toward another peer must not matter.
-		fs.writeFileSync(
-			path.join(projectDir, ".omp", "config.yml"),
-			`hostlink:\n  enabled: false\n  peer:\n    name: pq9\n    address: 100.92.152.101\n`,
-		);
-		const result = loadHostlinkConfig(agentDir);
-		expect(result).toEqual({ kind: "ok", config: { enabled: true, port: 47600, peer: PEER } });
-		expect(loadHostlinkConfig(projectDir)).toEqual({ kind: "absent" });
+		expect(loadHostlinkConfig(tempDir.path())).toEqual({ kind: "absent" });
 	});
 
-	it("falls back to config.yaml", () => {
+	it("reports absent when the file is missing or empty", () => {
 		tempDir = TempDir.createSync("@pi-hostlink-config-");
-		fs.writeFileSync(
-			path.join(tempDir.path(), "config.yaml"),
-			`hostlink:\n  enabled: false\n  peer:\n    name: box\n    address: 100.117.155.57\n`,
-		);
-		expect(loadHostlinkConfig(tempDir.path()).kind).toBe("ok");
-	});
-
-	it("reports absent when neither file exists", () => {
-		tempDir = TempDir.createSync("@pi-hostlink-config-");
+		expect(loadHostlinkConfig(tempDir.path())).toEqual({ kind: "absent" });
+		fs.writeFileSync(path.join(tempDir.path(), "hostlink.yml"), "");
 		expect(loadHostlinkConfig(tempDir.path())).toEqual({ kind: "absent" });
 	});
 
@@ -90,39 +93,10 @@ describe("hostlink config source", () => {
 		expect(loadHostlinkConfig(file)).toEqual({ kind: "invalid", reason: "read", enabled: false });
 	});
 
-	it("T12: a sibling YAML file, an overlay file, and a project layer never win", () => {
+	it("reports unreadable or broken YAML as invalid", () => {
 		tempDir = TempDir.createSync("@pi-hostlink-config-");
-		const agentDir = path.join(tempDir.path(), "agent");
-		const projectDir = path.join(tempDir.path(), "project");
-		fs.mkdirSync(agentDir);
-		fs.mkdirSync(path.join(projectDir, ".omp"), { recursive: true });
-		fs.writeFileSync(
-			path.join(agentDir, "config.yml"),
-			`hostlink:\n  enabled: false\n  peer:\n    name: box\n    address: 100.117.155.57\n`,
-		);
-		// Neither the second global file, nor an overlay file, nor the project layer is consulted.
-		fs.writeFileSync(
-			path.join(agentDir, "config.yaml"),
-			`hostlink:\n  enabled: true\n  peer:\n    name: yaml\n    address: 100.64.0.5\n`,
-		);
-		fs.writeFileSync(
-			path.join(agentDir, "overlay.yml"),
-			`hostlink:\n  enabled: true\n  peer:\n    name: overlay\n    address: 100.64.0.6\n`,
-		);
-		fs.writeFileSync(
-			path.join(projectDir, ".omp", "config.yml"),
-			`hostlink:\n  enabled: true\n  peer:\n    name: pq9\n    address: 100.92.152.101\n`,
-		);
-		expect(loadHostlinkConfig(agentDir)).toEqual({
-			kind: "ok",
-			config: { enabled: false, port: 47600, peer: PEER },
-		});
-	});
-
-	it("reports unreadable or broken YAML as invalid and keeps the enabled intent", () => {
-		tempDir = TempDir.createSync("@pi-hostlink-config-");
-		fs.writeFileSync(path.join(tempDir.path(), "config.yml"), "hostlink: [\n");
-		// The broken file names hostlink, so the user meant to configure it.
+		fs.writeFileSync(path.join(tempDir.path(), "hostlink.yml"), "peer: [\n");
+		// The file exists only for the link, so a broken one still means the user wanted it.
 		expect(loadHostlinkConfig(tempDir.path())).toEqual({ kind: "invalid", reason: "yaml", enabled: true });
 		expect(
 			loadHostlinkConfig(tempDir.path(), {
@@ -133,8 +107,8 @@ describe("hostlink config source", () => {
 		).toEqual({ kind: "invalid", reason: "read", enabled: false });
 		expect(loadHostlinkConfig(tempDir.path(), { readFile: () => "- list\n" })).toEqual({
 			kind: "invalid",
-			reason: "yaml",
-			enabled: false,
+			reason: "not_object",
+			enabled: true,
 		});
 	});
 });
