@@ -983,7 +983,7 @@ describe("hostlink messages", () => {
 		const d = deps(["hi"], { chrome });
 		expect(await run(d.value)).toBe(0);
 		expect(text()).toContain("[from box]\n  box[31m fresh\n");
-		expect(text()).toContain(`· peer_send\n  ${"word ".repeat(40)}end\n  second line\n`);
+		expect(text()).toContain(`· peer_send\n[to peer]\n  ${"word ".repeat(40)}end\n  second line\n`);
 		expect(d.stdout.join("")).toBe("new answer\n");
 		expect(readPaneState(PANE, paneDir)?.peerSince).toBe("leaf-9");
 	});
@@ -1000,7 +1000,7 @@ describe("hostlink messages", () => {
 		expect(frames[0]!.since).toBe("leaf-3");
 		const out = text();
 		expect(out.indexOf("[from box]\n  queued hello\n")).toBe(0);
-		expect(out).toContain("· peer_send\n  pq9 answer\n");
+		expect(out).toContain("· peer_send\n[to peer]\n  pq9 answer\n");
 		expect(out).not.toContain("not shown");
 		expect(out).not.toContain("· bash");
 		expect(d.stdout.join("")).toBe("new answer\n");
