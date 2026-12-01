@@ -256,6 +256,11 @@ export const commands: CommandEntry[] = [
 		load: () => import("./commands/shell").then(m => m.default),
 		help: commandHelp.shellHelp,
 	},
+	{
+		name: "shell-install",
+		load: () => import("./commands/shell-install").then(m => m.default),
+		help: commandHelp.shellInstallHelp,
+	},
 	// `cli.ts` runs these before the command framework (raw argv passthrough);
 	// the entries list them in `omp --help` and the completions.
 	{

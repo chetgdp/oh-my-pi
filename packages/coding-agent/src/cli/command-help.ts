@@ -177,6 +177,11 @@ export const setupHelp = {
 
 export const shellHelp = { description: "Interactive shell console" } satisfies CommandMetadata;
 
+export const shellInstallHelp = {
+	description:
+		"Install shell mode from an oh-my-pi checkout: `bun link` the shell package (omp-shell), then run `omp-shell --setup` to write the `?` aliases",
+} satisfies CommandMetadata;
+
 const NATIVE_SHELL_DESCRIPTIONS = {
 	zsh: "Run zsh 5.9 on the built-in shell engine (all arguments go to zsh)",
 	bash: "Run bash 5.3 on the built-in shell engine (all arguments go to bash)",
