@@ -1,6 +1,7 @@
 import type { Frame, HostSocket } from "@oh-my-pi/pi-coding-agent/modes/rpc/rpc-client-socket";
-import { assistantText, type Chrome, finalAssistantText } from "./output";
+import { assistantText, type Chrome, hasToolCalls } from "./output";
 import type { ProgramStatus } from "./program-status";
+import { requestChunked } from "./rpc-chunked";
 
 export const EXIT_OK = 0;
 export const EXIT_FAIL = 1;
@@ -12,6 +13,7 @@ const PROMPT_ID = "shell-prompt";
 const LAST_ID = "shell-last";
 const BOOKMARK_ID = "shell-bookmark";
 const REPLAY_ID = "shell-replay";
+const REPLAY_NEGOTIATE_ID = "shell-replay-protocol";
 const STATE_ID = "shell-state";
 const COMPACT_STATE_ID = "shell-compact-state";
 const COMPACT_DONE_ID = "shell-compact-done";
@@ -30,8 +32,8 @@ export interface TurnDeps {
 	interrupt: AbortSignal;
 	/** Fires on a second Ctrl-C: stop waiting for the bookmark reply and exit at once. */
 	forceExit: AbortSignal;
-	/** Stores the session leaf id read on detach, so the next `?` replays what this pane missed. */
-	saveBookmark(leafId: string): void;
+	/** Stores the session entry id through which this pane has shown output, so the next `?` replays what it missed; null clears it. */
+	saveBookmark(leafId: string | null): void;
 	/** OSC 7501 root record; reported only once the agent runs, so host-only slash commands leave none. */
 	reportStatus(status: ProgramStatus): void;
 }
@@ -134,6 +136,11 @@ export async function runTurn(
 		reported = true;
 		deps.reportStatus(status);
 	};
+	// Frames during the detach wait can report `working` after the interrupt; the exit must then report idle.
+	const detachReport = (status: ProgramStatus) => {
+		if (status.state === "idle" && !reported) return;
+		report(status);
+	};
 	const fail = (message: string) => {
 		chrome.stop();
 		chrome.line(`omp-shell: ${message}`);
@@ -159,7 +166,7 @@ export async function runTurn(
 	try {
 		for (;;) {
 			const frame = await Promise.race([socket.next(), interrupted.promise]);
-			if (frame === "interrupt") return await detach(socket, deps, reported ? report : null);
+			if (frame === "interrupt") return await detach(socket, deps, detachReport, live);
 			if (frame === null) return fail("host closed the connection");
 			switch (frame.type) {
 				case "response": {
@@ -246,13 +253,15 @@ export async function runTurn(
 						socket.send({ id: COMPACT_DONE_ID, type: "get_state", light: true });
 					}
 					break;
-				case "queue_update":
-					if (!queued && isQueued(frame, request.message)) {
+				case "queue_update": {
+					const kind = queueKind(frame, request.message);
+					if (!queued && kind !== null) {
 						queued = true;
-						chrome.line("queued");
+						chrome.line(kind);
 						report({ state: "working" });
 					}
 					break;
+				}
 				case "prompt_result":
 					if (frame.id !== promptId) break;
 					if (frame.sessionSettled === false) {
@@ -278,6 +287,8 @@ export async function runTurn(
 		chrome.stop();
 		const lastText = live.lastText;
 		if (lastText !== null) await deps.writeStdout(lastText.endsWith("\n") ? lastText : `${lastText}\n`);
+		// The turn streamed everything since the replay; a kept bookmark would print it twice.
+		if (result.agentInvoked !== false) deps.saveBookmark(null);
 		if (result.status === "completed") {
 			report({ state: "done" });
 			return EXIT_OK;
@@ -304,11 +315,24 @@ class LiveView {
 	readonly #socket: HostSocket;
 	readonly #deps: TurnDeps;
 	readonly #report: (status: ProgramStatus) => void;
+	/** Text-only replies already seen this run, so `agent_end` does not print one twice. */
+	readonly #streamedReplies: string[] = [];
 
 	constructor(socket: HostSocket, deps: TurnDeps, report: (status: ProgramStatus) => void) {
 		this.#socket = socket;
 		this.#deps = deps;
 		this.#report = report;
+	}
+
+	/** Writes the held reply; the spinner shares the terminal, so stop it for the write and resume after. */
+	async #flushText(): Promise<void> {
+		if (this.lastText === null) return;
+		const text = this.lastText;
+		this.lastText = null;
+		const { chrome } = this.#deps;
+		chrome.stop();
+		await this.#deps.writeStdout(text.endsWith("\n") ? text : `${text}\n`);
+		chrome.start();
 	}
 
 	async handle(frame: Frame): Promise<void> {
@@ -326,27 +350,47 @@ class LiveView {
 			case "message_end": {
 				const peer = hostlinkText(frame.message);
 				if (peer !== null) chrome.peerMessage(peer);
-				this.lastText = assistantText(frame.message) ?? this.lastText;
+				const text = assistantText(frame.message);
+				if (text !== null) {
+					if (hasToolCalls(frame.message)) {
+						chrome.interimText(text);
+						break;
+					}
+					this.#streamedReplies.push(text);
+					// A second text-only reply in the same run would overwrite the first, so print it first.
+					if (this.lastText !== null) await this.#flushText();
+					this.lastText = text;
+				}
 				break;
 			}
 			case "agent_end":
 				// Each run's reply prints when the run ends: background work can wake the agent
 				// for more runs before the session settles, and every reply answers something.
-				if (Array.isArray(frame.messages)) this.lastText = finalAssistantText(frame.messages) ?? this.lastText;
-				if (this.lastText !== null) {
-					const text = this.lastText;
-					this.lastText = null;
-					// Stdout and the spinner share the terminal: stop it for the write, resume after.
-					chrome.stop();
-					await this.#deps.writeStdout(text.endsWith("\n") ? text : `${text}\n`);
-					chrome.start();
+				if (Array.isArray(frame.messages)) {
+					const replies = frame.messages
+						.filter(message => !hasToolCalls(message))
+						.map(message => assistantText(message))
+						.filter((text): text is string => text !== null);
+					let consumed = 0;
+					while (consumed < replies.length && replies[consumed] === this.#streamedReplies[consumed]) consumed++;
+					for (const text of replies.slice(consumed)) {
+						if (this.lastText !== null) await this.#flushText();
+						this.lastText = text;
+					}
 				}
+				this.#streamedReplies.length = 0;
+				await this.#flushText();
 				break;
 			case "tool_execution_start":
-				chrome.tool(String(frame.toolName ?? "tool"), frame.args);
+				chrome.tool(String(frame.toolName ?? "tool"), frame.args, callId(frame.toolCallId));
 				break;
 			case "tool_execution_end":
-				chrome.toolResult(frame.result, frame.isError === true, String(frame.toolName ?? ""));
+				chrome.toolResult(
+					frame.result,
+					frame.isError === true,
+					String(frame.toolName ?? ""),
+					callId(frame.toolCallId),
+				);
 				break;
 			case "extension_ui_request":
 				handleUiRequest(this.#socket, frame, this.#deps, this.#report);
@@ -355,14 +399,29 @@ class LiveView {
 	}
 }
 
-/** Ctrl-C: bookmark the leaf so the next `?` replays what this pane missed; the agent keeps running. */
+/**
+ * Ctrl-C: bookmark the leaf so the next `?` replays what this pane missed; the agent keeps running.
+ * Frames that arrive before the leaf answer render as usual, so everything up to the bookmark is on screen.
+ */
 async function detach(
 	socket: HostSocket,
 	deps: TurnDeps,
 	report: ((status: ProgramStatus) => void) | null,
+	live: LiveView | null,
 ): Promise<number> {
+	const waiting = () => {
+		deps.chrome.stop();
+		deps.chrome.status("waiting to close (Ctrl-C again to exit now)");
+	};
+	waiting();
+	const leafId = await readLeafId(socket, deps.forceExit, async frame => {
+		// A detaching pane answers no dialogs; the TUI or the next `?` can.
+		if (live !== null && frame.type !== "extension_ui_request") await live.handle(frame);
+		waiting();
+	});
 	deps.chrome.stop();
-	const leafId = await readLeafId(socket, deps.forceExit);
+	const lastText = live?.lastText ?? null;
+	if (lastText !== null) await deps.writeStdout(lastText.endsWith("\n") ? lastText : `${lastText}\n`);
 	if (leafId !== null) deps.saveBookmark(leafId);
 	deps.chrome.line("detached; the agent keeps running");
 	report?.({ state: "idle" });
@@ -409,7 +468,7 @@ export async function watchRunningTurn(socket: HostSocket, deps: TurnDeps): Prom
 
 		socket.send({ id: WATCH_ENTRIES_ID, type: "get_entries", limit: WATCH_ENTRY_LIMIT });
 		const entries = await Promise.race([socket.response(WATCH_ENTRIES_ID), interrupted.promise]);
-		if (entries === "interrupt") return await detach(socket, deps, null);
+		if (entries === "interrupt") return await detach(socket, deps, null, null);
 		if (entries === null) return closed();
 		if (entries.success !== false) {
 			const list = (entries.data as { entries?: unknown } | undefined)?.entries;
@@ -422,7 +481,7 @@ export async function watchRunningTurn(socket: HostSocket, deps: TurnDeps): Prom
 		chrome.start();
 		for (;;) {
 			const frame = await Promise.race([socket.next(), interrupted.promise]);
-			if (frame === "interrupt") return await detach(socket, deps, report);
+			if (frame === "interrupt") return await detach(socket, deps, report, live);
 			if (frame === null) {
 				closed();
 				report({ state: "error", msg: "host closed the connection" });
@@ -433,6 +492,7 @@ export async function watchRunningTurn(socket: HostSocket, deps: TurnDeps): Prom
 			else await live.handle(frame);
 			if (frame.type === "agent_end") {
 				chrome.stop();
+				deps.saveBookmark(null);
 				report({ state: "done" });
 				return EXIT_OK;
 			}
@@ -461,9 +521,11 @@ function printRecentToolCalls(entries: readonly unknown[], deps: Pick<TurnDeps, 
 		}
 	}
 	for (const call of calls.slice(-WATCH_TOOL_CALLS)) {
-		deps.chrome.tool(call.name, call.args);
+		deps.chrome.tool(call.name, call.args, callId(call.id));
 		const result = call.id === undefined ? undefined : results.get(call.id);
-		if (result) deps.chrome.toolResult(result, result.isError === true, String(result.toolName ?? ""));
+		if (result) {
+			deps.chrome.toolResult(result, result.isError === true, String(result.toolName ?? ""), callId(call.id));
+		}
 	}
 }
 
@@ -474,8 +536,15 @@ function entryMessage(entry: unknown): Record<string, unknown> | null {
 	return e.message as Record<string, unknown>;
 }
 
-/** `get_state` leaf id; null on a second Ctrl-C, a closed socket, a failure, or a host without `leafId`. */
-export async function readLeafId(socket: HostSocket, forceExit: AbortSignal): Promise<string | null> {
+/**
+ * `get_state` leaf id; null on a second Ctrl-C, a closed socket, a failure, or a host without `leafId`.
+ * Every other frame goes to `onFrame` while the answer is pending.
+ */
+export async function readLeafId(
+	socket: HostSocket,
+	forceExit: AbortSignal,
+	onFrame: (frame: Frame) => Promise<void>,
+): Promise<string | null> {
 	if (forceExit.aborted) return null;
 	const forced = Promise.withResolvers<"force">();
 	const onForce = () => forced.resolve("force");
@@ -485,7 +554,10 @@ export async function readLeafId(socket: HostSocket, forceExit: AbortSignal): Pr
 		for (;;) {
 			const frame = await Promise.race([socket.next(), forced.promise]);
 			if (frame === "force" || frame === null) return null;
-			if (frame.type !== "response" || frame.id !== BOOKMARK_ID) continue;
+			if (frame.type !== "response" || frame.id !== BOOKMARK_ID) {
+				await onFrame(frame);
+				continue;
+			}
 			if (frame.success === false) return null;
 			const leafId = (frame.data as { leafId?: unknown } | undefined)?.leafId;
 			return typeof leafId === "string" && leafId.length > 0 ? leafId : null;
@@ -495,25 +567,41 @@ export async function readLeafId(socket: HostSocket, forceExit: AbortSignal): Pr
 	}
 }
 
-export type ReplayOutcome = "replayed" | "unknown_since" | "failed";
+export type ReplayOutcome = "replayed" | "unknown_since" | "too_large" | "failed";
+
+export interface ReplayResult {
+	outcome: ReplayOutcome;
+	/** Id of the last entry fetched, null when none came. */
+	lastId: string | null;
+}
 
 /**
  * Prints the session entries after `since` the way a live turn would have:
- * assistant text on stdout, tool calls and results as chrome lines. User and
- * non-message entries are skipped; the pane typed the prompts itself.
+ * reply text on stdout, text before tool calls and tools as chrome lines. User
+ * and non-message entries are skipped; the pane typed the prompts itself.
+ * The slice can exceed one v1 frame, so it uses the same v2 chunked transfer as
+ * `/export`; only a closed socket is worth retrying with the same bookmark.
+ * `socket` must be a dedicated connection that ends after this call, because the
+ * replay negotiates v2 and drops frames read before the reply.
  */
 export async function replayMissed(
 	socket: HostSocket,
 	since: string,
 	deps: Pick<TurnDeps, "chrome" | "writeStdout">,
-): Promise<ReplayOutcome> {
-	socket.send({ id: REPLAY_ID, type: "get_entries", since });
-	const frame = await socket.response(REPLAY_ID);
-	if (frame === null) return "failed";
-	if (frame.success === false) return frame.code === "unknown_since" ? "unknown_since" : "failed";
+): Promise<ReplayResult> {
+	const reply = await requestChunked(socket, REPLAY_NEGOTIATE_ID, { id: REPLAY_ID, type: "get_entries", since });
+	if (reply.kind !== "response") return { outcome: "failed", lastId: null };
+	const frame = reply.response;
+	if (frame.success === false) {
+		if (frame.code === "unknown_since") return { outcome: "unknown_since", lastId: null };
+		if (String(frame.error ?? "").includes("transport limit")) return { outcome: "too_large", lastId: null };
+		return { outcome: "failed", lastId: null };
+	}
 	const entries = (frame.data as { entries?: unknown } | undefined)?.entries;
-	if (Array.isArray(entries)) await printTranscriptEntries(entries, deps);
-	return "replayed";
+	if (!Array.isArray(entries) || entries.length === 0) return { outcome: "replayed", lastId: null };
+	await printTranscriptEntries(entries, deps);
+	const last = entries[entries.length - 1] as { id?: unknown } | null;
+	return { outcome: "replayed", lastId: typeof last?.id === "string" ? last.id : null };
 }
 
 /** Recent entries scanned for the last user prompt; older hostlink traffic is not replayed. */
@@ -570,7 +658,7 @@ function hostlinkText(value: unknown): string | null {
 	return texts.length > 0 ? texts.join("\n") : null;
 }
 
-/** Prints session entries the way a turn shows them: assistant text on stdout, tools as chrome lines. */
+/** Prints session entries the way a turn shows them: replies on stdout, text before tool calls and tools as chrome lines. */
 export async function printTranscriptEntries(
 	entries: readonly unknown[],
 	deps: Pick<TurnDeps, "chrome" | "writeStdout">,
@@ -588,17 +676,29 @@ async function replayEntry(entry: unknown, deps: Pick<TurnDeps, "chrome" | "writ
 	if (message === null) return;
 	if (message.role === "assistant") {
 		const text = assistantText(message);
-		if (text !== null) await deps.writeStdout(text.endsWith("\n") ? text : `${text}\n`);
+		if (text !== null) {
+			if (hasToolCalls(message)) deps.chrome.interimText(text);
+			else await deps.writeStdout(text.endsWith("\n") ? text : `${text}\n`);
+		}
 		if (!Array.isArray(message.content)) return;
 		for (const block of message.content) {
 			if (typeof block !== "object" || block === null) continue;
 			const b = block as Record<string, unknown>;
-			if (b.type === "toolCall") deps.chrome.tool(String(b.name ?? "tool"), b.arguments);
+			if (b.type === "toolCall") deps.chrome.tool(String(b.name ?? "tool"), b.arguments, callId(b.id));
 		}
 	} else if (message.role === "toolResult") {
 		// The message carries `content`/`details` like a live `tool_execution_end` result.
-		deps.chrome.toolResult(message, message.isError === true, String(message.toolName ?? ""));
+		deps.chrome.toolResult(
+			message,
+			message.isError === true,
+			String(message.toolName ?? ""),
+			callId(message.toolCallId),
+		);
 	}
+}
+
+export function callId(value: unknown): string | undefined {
+	return typeof value === "string" && value.length > 0 ? value : undefined;
 }
 
 /** Dialogs are answered off the frame loop so a host `cancel` can still arrive meanwhile. */
@@ -634,9 +734,9 @@ function handleUiRequest(
 	);
 }
 
-function isQueued(frame: Frame, message: string): boolean {
-	return (
-		(Array.isArray(frame.steering) && frame.steering.includes(message)) ||
-		(Array.isArray(frame.followUp) && frame.followUp.includes(message))
-	);
+/** Which host queue holds the message: steering is consumed mid-turn, follow-ups after the turn. */
+function queueKind(frame: Frame, message: string): "steering" | "queued" | null {
+	if (Array.isArray(frame.steering) && frame.steering.includes(message)) return "steering";
+	if (Array.isArray(frame.followUp) && frame.followUp.includes(message)) return "queued";
+	return null;
 }

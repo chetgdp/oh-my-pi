@@ -3,8 +3,8 @@
  * like a turn, and its own events streamed until its lifecycle ends.
  */
 import type { HostSocket } from "@oh-my-pi/pi-coding-agent/modes/rpc/rpc-client-socket";
-import { assistantText, finalAssistantText } from "./output";
-import { EXIT_FAIL, EXIT_INTERRUPTED, EXIT_OK, printTranscriptEntries, type TurnDeps } from "./turn";
+import { assistantText, finalAssistantText, hasToolCalls } from "./output";
+import { callId, EXIT_FAIL, EXIT_INTERRUPTED, EXIT_OK, printTranscriptEntries, type TurnDeps } from "./turn";
 
 export interface SubagentRow {
 	id: string;
@@ -122,11 +122,17 @@ export async function streamSubagentEvents(
 			const event = record(payload.event);
 			if (event === null) continue;
 			switch (event.type) {
-				case "message_end":
-					lastText = assistantText(event.message) ?? lastText;
+				case "message_end": {
+					const text = assistantText(event.message);
+					if (text !== null && hasToolCalls(event.message)) chrome.interimText(text);
+					else lastText = text ?? lastText;
 					break;
+				}
 				case "agent_end":
-					if (Array.isArray(event.messages)) lastText = finalAssistantText(event.messages) ?? lastText;
+					if (Array.isArray(event.messages)) {
+						const replies = event.messages.filter(message => !hasToolCalls(message));
+						lastText = finalAssistantText(replies) ?? lastText;
+					}
 					if (lastText !== null) {
 						const text = lastText;
 						lastText = null;
@@ -136,10 +142,15 @@ export async function streamSubagentEvents(
 					}
 					break;
 				case "tool_execution_start":
-					chrome.tool(String(event.toolName ?? "tool"), event.args);
+					chrome.tool(String(event.toolName ?? "tool"), event.args, callId(event.toolCallId));
 					break;
 				case "tool_execution_end":
-					chrome.toolResult(event.result, event.isError === true, String(event.toolName ?? ""));
+					chrome.toolResult(
+						event.result,
+						event.isError === true,
+						String(event.toolName ?? ""),
+						callId(event.toolCallId),
+					);
 					break;
 				case "auto_compaction_start":
 				case "manual_compaction_start":

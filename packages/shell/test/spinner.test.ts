@@ -202,6 +202,29 @@ describe("Chrome", () => {
 		expect(writes.join("")).toBe(`${KAOMOJI[0]!.frames[0]} .\n`);
 	});
 
+	it("a status note is erased by the next line and by stop; dumb output never shows it", () => {
+		const { chrome, writes } = make(false);
+		chrome.status("waiting to close");
+		chrome.line("· bash ls");
+		expect(writes).toEqual(["\rwaiting to close\x1b[K", "\r\x1b[2K", "· bash ls\n"]);
+		chrome.status("waiting to close");
+		chrome.stop();
+		expect(writes.at(-1)).toBe("\r\x1b[2K");
+		const dumb = make(true);
+		dumb.chrome.status("waiting to close");
+		dumb.chrome.stop();
+		expect(dumb.writes).toEqual([]);
+	});
+
+	it("a result whose call line this process never printed gets the tool name first, once", () => {
+		const { chrome, writes } = make(false);
+		chrome.toolResult({ content: [{ type: "text", text: "a" }] }, false, "bash", "t1");
+		chrome.tool("bash", { command: "ls" }, "t2");
+		chrome.toolResult({ content: [{ type: "text", text: "b" }] }, false, "bash", "t2");
+		const lines = stripAnsi(writes.join("")).split("\n").filter(Boolean);
+		expect(lines).toEqual(["· bash", "  a", "· bash ls", "  b"]);
+	});
+
 	it("formats elapsed", () => {
 		expect(formatElapsed(59_999)).toBe("59s");
 		expect(formatElapsed(600_000)).toBe("10m00s");

@@ -9,7 +9,8 @@ export interface PaneState {
 	instanceId: string;
 	clientId: string;
 	/**
-	 * Session leaf id when Ctrl-C detached this pane; the next `?` replays the entries after it.
+	 * Session entry id through which this pane has shown output: the leaf read on Ctrl-C,
+	 * or the last entry a replay printed. The next `?` replays the entries after it.
 	 * Optional within version 1: older files stay valid and older shells ignore the field.
 	 */
 	bookmark?: string;

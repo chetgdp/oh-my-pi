@@ -31,6 +31,8 @@ interface FakeSession {
 	stats?: Frame;
 	/** Append-history answered to the attach-time hostlink replay. */
 	entries?: unknown[];
+	/** Runs before each get_state answer, so a test can stream frames ahead of it. */
+	beforeState?: (conn: FakeConn, frame: Frame) => void;
 }
 
 const AGENT_BUSY = "Agent is already processing. Use steer() or followUp() to queue messages, or wait for completion.";
@@ -47,6 +49,7 @@ function applyHostRules(conn: FakeConn, frame: Frame, session: FakeSession): boo
 		return false;
 	}
 	if (frame.type === "get_state") {
+		session.beforeState?.(conn, frame);
 		conn.send({
 			type: "response",
 			id: frame.id,
@@ -270,9 +273,16 @@ function turnHost(id: string): Promise<FakeHost> {
 				c.send({ type: "tool_execution_start", toolCallId: "t1", toolName: "bash", args: { command: "ls" } });
 				c.send({ type: "extension_ui_request", id: "ui-1", method: "confirm", title: "Run?", message: "ls" });
 			} else if (f.type === "extension_ui_response") {
-				c.send({ type: "message_end", message: assistant("interim") });
+				const interim = {
+					role: "assistant",
+					content: [
+						{ type: "text", text: "interim" },
+						{ type: "toolCall", id: "t1", name: "bash", arguments: { command: "ls" } },
+					],
+				};
+				c.send({ type: "message_end", message: interim });
 				c.send({ type: "message_end", message: assistant("final answer") });
-				c.send({ type: "agent_end", messages: [assistant("interim"), assistant("final answer")] });
+				c.send({ type: "agent_end", messages: [interim, assistant("final answer")] });
 				c.send({
 					type: "prompt_result",
 					id: c.frames.find(frame => frame.type === "prompt")?.id,
@@ -667,6 +677,144 @@ describe("one turn against a fake host", () => {
 		expect(readPaneState(PANE, paneDir)?.bookmark).toBeUndefined();
 	});
 
+	test("Ctrl-C before agent_start reports idle when frames during the detach wait report working", async () => {
+		const controller = new AbortController();
+		const h = await host(
+			"host-aaaa",
+			c => c.send(READY),
+			(c, f) => {
+				if (f.type !== "prompt") return;
+				c.send({ type: "response", id: f.id, command: "prompt", success: true });
+				controller.abort();
+			},
+			{ leafId: "leaf-7" },
+		);
+		h.session.beforeState = (c, f) => {
+			if (f.id === "shell-bookmark") c.send({ type: "agent_start" });
+		};
+		writePaneState(PANE, "host-aaaa", paneDir);
+		const statuses: ProgramStatus[] = [];
+		const d = deps(["long job"], { interrupt: controller.signal, reportStatus: status => statuses.push(status) });
+		expect(await run(d.value)).toBe(130);
+		expect(statuses).toEqual([{ state: "working" }, { state: "idle" }]);
+	});
+
+	test("output arriving while detach waits for get_state prints before exit; the bookmark is the answered leaf", async () => {
+		const controller = new AbortController();
+		const h = await host(
+			"host-aaaa",
+			c => c.send(READY),
+			(c, f) => {
+				if (f.type === "prompt") {
+					c.send({ type: "response", id: f.id, command: "prompt", success: true });
+					c.send({ type: "agent_start" });
+				}
+			},
+			{ leafId: "leaf-7" },
+		);
+		h.session.beforeState = (c, f) => {
+			if (f.id !== "shell-bookmark") return;
+			c.send({ type: "tool_execution_start", toolCallId: "t1", toolName: "bash", args: { command: "make" } });
+			c.send({ type: "message_end", message: assistant("late reply") });
+			h.session.leafId = "leaf-9";
+		};
+		writePaneState(PANE, "host-aaaa", paneDir);
+		const lines: string[] = [];
+		const d = deps(["long job"], {
+			chrome: new Chrome({ tty: false, write: text => lines.push(text) }),
+			interrupt: controller.signal,
+			reportStatus: s => s.state === "working" && controller.abort(),
+		});
+		expect(await run(d.value)).toBe(130);
+		expect(d.stdout).toEqual(["late reply\n"]);
+		const stderr = lines.join("");
+		expect(stderr).toContain("· bash make\n");
+		expect(stderr.endsWith("detached; the agent keeps running\n")).toBe(true);
+		expect(readPaneState(PANE, paneDir)?.bookmark).toBe("leaf-9");
+	});
+
+	test("assistant text before a tool call prints dim on stderr at message_end; the final reply on stdout", async () => {
+		const looking = {
+			role: "assistant",
+			content: [
+				{ type: "text", text: "looking around" },
+				{ type: "toolCall", id: "t1", name: "bash", arguments: { command: "ls" } },
+			],
+		};
+		await host(
+			"host-aaaa",
+			c => c.send(READY),
+			(c, f) => {
+				if (f.type !== "prompt") return;
+				c.send({ type: "response", id: f.id, command: "prompt", success: true });
+				c.send({ type: "agent_start" });
+				c.send({ type: "message_end", message: looking });
+				c.send({ type: "tool_execution_start", toolCallId: "t1", toolName: "bash", args: { command: "ls" } });
+				c.send({ type: "message_end", message: assistant("all done") });
+				c.send({ type: "agent_end", messages: [looking, assistant("all done")] });
+				c.send({ type: "prompt_result", id: f.id, agentInvoked: true, status: "completed", sessionSettled: true });
+			},
+		);
+		writePaneState(PANE, "host-aaaa", paneDir);
+		const lines: string[] = [];
+		const d = deps(["go"], { chrome: new Chrome({ tty: false, write: text => lines.push(text) }) });
+		expect(await run(d.value)).toBe(0);
+		expect(d.stdout).toEqual(["all done\n"]);
+		expect(lines.slice(0, 2)).toEqual(["looking around\n", "· bash ls\n"]);
+		const colored: string[] = [];
+		new Chrome({ tty: false, color: true, write: text => colored.push(text) }).interimText("looking around");
+		expect(colored).toEqual(["\x1b[2mlooking around\x1b[0m\n"]);
+	});
+
+	test("two text-only replies in one run both print on stdout in order", async () => {
+		await host(
+			"host-aaaa",
+			c => c.send(READY),
+			(c, f) => {
+				if (f.type !== "prompt") return;
+				c.send({ type: "response", id: f.id, command: "prompt", success: true });
+				c.send({ type: "agent_start" });
+				c.send({ type: "message_end", message: assistant("first reply") });
+				c.send({ type: "message_end", message: assistant("second reply") });
+				c.send({ type: "agent_end", messages: [assistant("first reply"), assistant("second reply")] });
+				c.send({ type: "prompt_result", id: f.id, agentInvoked: true, status: "completed", sessionSettled: true });
+			},
+		);
+		writePaneState(PANE, "host-aaaa", paneDir);
+		const d = deps(["go"]);
+		expect(await run(d.value)).toBe(0);
+		expect(d.stdout).toEqual(["first reply\n", "second reply\n"]);
+	});
+
+	test("a run ending on a tool-calling message prints the earlier text-only reply on stdout", async () => {
+		const narration = {
+			role: "assistant",
+			content: [
+				{ type: "text", text: "looking around" },
+				{ type: "toolCall", id: "t1", name: "bash", arguments: { command: "ls" } },
+			],
+		};
+		await host(
+			"host-aaaa",
+			c => c.send(READY),
+			(c, f) => {
+				if (f.type !== "prompt") return;
+				c.send({ type: "response", id: f.id, command: "prompt", success: true });
+				c.send({ type: "agent_start" });
+				c.send({ type: "message_end", message: assistant("earlier answer") });
+				c.send({ type: "message_end", message: narration });
+				c.send({ type: "agent_end", messages: [assistant("earlier answer"), narration] });
+				c.send({ type: "prompt_result", id: f.id, agentInvoked: true, status: "completed", sessionSettled: true });
+			},
+		);
+		writePaneState(PANE, "host-aaaa", paneDir);
+		const lines: string[] = [];
+		const d = deps(["go"], { chrome: new Chrome({ tty: false, write: text => lines.push(text) }) });
+		expect(await run(d.value)).toBe(0);
+		expect(d.stdout).toEqual(["earlier answer\n"]);
+		expect(lines.join("")).toContain("looking around");
+	});
+
 	test("a prompt_result before background work settles keeps the client attached until session_settled", async () => {
 		await host(
 			"host-aaaa",
@@ -729,7 +877,7 @@ describe("prompt into a busy session", () => {
 		// The host refuses context with streamingBehavior, so a steer goes without the pane cwd.
 		expect(prompt).toMatchObject({ message: "also check tests", streamingBehavior: "steer" });
 		expect(prompt!.context).toBeUndefined();
-		expect(d.stdout.join("")).toBe("after steer\n");
+		expect(d.stdout.join("")).toBe("earlier\nafter steer\n");
 		expect(d.statuses).toEqual([{ state: "working" }, { state: "done" }]);
 	});
 
@@ -790,21 +938,38 @@ describe("replay after Ctrl-C", () => {
 		{ type: "message", id: "e5", message: assistant("missed answer") },
 	];
 
-	/** Answers get_entries (or refuses an unknown since), /last, and prompts with a one-line reply. */
-	function replayHost(id: string, unknownSince = false): Promise<FakeHost> {
+	/**
+	 * Answers get_entries from `log` like the real host: entries after `since`, `unknown_since`
+	 * for an id not in it, or a generic failure when `failing`. Also /last and one-line prompts.
+	 */
+	function replayHost(
+		id: string,
+		log: Frame[] = [{ type: "model_change", id: "leaf-7" }, ...missed],
+		failing = false,
+	): Promise<FakeHost> {
 		return host(
 			id,
 			c => c.send(READY),
 			(c, f) => {
-				if (f.type === "get_entries") {
-					if (unknownSince) {
+				if (f.type === "negotiate_protocol") {
+					c.send({
+						type: "response",
+						id: f.id,
+						command: "negotiate_protocol",
+						success: true,
+						data: { protocolVersion: 2 },
+					});
+				} else if (f.type === "get_entries") {
+					// No `since` means the whole log, as the real host does.
+					const at = f.since === undefined ? -1 : log.findIndex(entry => entry.id === f.since);
+					if (failing || (f.since !== undefined && at === -1)) {
 						c.send({
 							type: "response",
 							id: f.id,
 							command: "get_entries",
 							success: false,
-							error: "no such entry",
-							code: "unknown_since",
+							error: failing ? "session file unreadable" : "no such entry",
+							code: failing ? "failed" : "unknown_since",
 						});
 					} else {
 						c.send({
@@ -812,7 +977,7 @@ describe("replay after Ctrl-C", () => {
 							id: f.id,
 							command: "get_entries",
 							success: true,
-							data: { entries: missed, leafId: "e5" },
+							data: { entries: log.slice(at + 1), leafId: log.at(-1)?.id },
 						});
 					}
 				} else if (f.type === "get_last_assistant_text") {
@@ -844,6 +1009,16 @@ describe("replay after Ctrl-C", () => {
 		setPaneBookmark(PANE, instanceId, leafId, paneDir);
 	}
 
+	/** The pane's own connection; the replay opens a separate one. */
+	function paneConn(h: FakeHost): FakeConn {
+		return h.connections.filter(c => c.auth.clientId === `shell-${PANE}`).at(-1)!;
+	}
+
+	/** The short-lived replay connection a pending bookmark opens. */
+	function replayConn(h: FakeHost): FakeConn | undefined {
+		return h.connections.filter(c => c.auth.clientId === `shell-${PANE}-replay`).at(-1);
+	}
+
 	function chromeLines(): { chrome: Chrome; lines: string[] } {
 		const lines: string[] = [];
 		return { chrome: new Chrome({ tty: false, write: text => lines.push(text) }), lines };
@@ -855,14 +1030,66 @@ describe("replay after Ctrl-C", () => {
 		const { chrome, lines } = chromeLines();
 		const d = deps(["next"], { chrome });
 		expect(await run(d.value)).toBe(0);
-		const frames = h.connections.at(-1)!.frames;
-		expect(frames.map(f => f.type)).toEqual(["get_entries", "get_state", "prompt"]);
-		expect(frames[0]!.since).toBe("leaf-7");
-		expect(d.stdout.join("")).toBe("checking\nmissed answer\nnew answer\n");
-		expect(lines.join("")).toContain("· bash ls\n");
-		expect(lines.join("")).toContain("a.txt");
-		expect(lines.join("")).not.toContain("long job");
+		const frames = paneConn(h).frames;
+		expect(frames.map(f => f.type)).toEqual(["get_state", "prompt"]);
+		const replay = replayConn(h)!;
+		expect(replay.auth.attachment).toBeUndefined();
+		expect(paneConn(h).auth.attachment).toBe(PANE);
+		expect(replay.frames.map(f => f.type)).toEqual(["negotiate_protocol", "get_entries"]);
+		expect(replay.frames.find(f => f.type === "get_entries")?.since).toBe("leaf-7");
+		expect(d.stdout.join("")).toBe("missed answer\nnew answer\n");
+		const stderr = lines.join("");
+		// Text before a tool call is narration: stderr, like the live turn shows it.
+		expect(stderr).toContain("checking\n· bash ls\n");
+		expect(stderr).toContain("a.txt");
+		expect(stderr).not.toContain("long job");
 		expect(readPaneState(PANE, paneDir)?.bookmark).toBeUndefined();
+	});
+
+	test("live frames the host sends during the replay still print", async () => {
+		let pane: FakeConn | undefined;
+		const h = await host(
+			"host-aaaa",
+			c => {
+				// The pane connects first; the replay opens its own connection later.
+				pane ??= c;
+				c.send(READY);
+			},
+			(c, f) => {
+				if (f.type === "negotiate_protocol") {
+					c.send({ type: "response", id: f.id, command: f.type, success: true, data: { protocolVersion: 2 } });
+				} else if (f.type === "get_entries") {
+					// The running turn keeps streaming on the pane's connection while the replay is in flight.
+					pane!.send({
+						type: "tool_execution_start",
+						toolCallId: "t9",
+						toolName: "bash",
+						args: { command: "make" },
+					});
+					pane!.send({ type: "agent_end", messages: [assistant("during replay")] });
+					c.send({ type: "response", id: f.id, command: "get_entries", success: true, data: { entries: [] } });
+				} else if (f.type === "prompt") {
+					c.send({ type: "response", id: f.id, command: "prompt", success: true });
+					c.send({
+						type: "prompt_result",
+						id: f.id,
+						agentInvoked: true,
+						status: "completed",
+						sessionSettled: true,
+					});
+				}
+			},
+			{ streaming: true },
+		);
+		bookmark("host-aaaa", "leaf-7");
+		const { chrome, lines } = chromeLines();
+		const d = deps(["also", "check"], { chrome });
+		expect(await run(d.value)).toBe(0);
+		// The pane connection stays on v1 and its frames, buffered during the replay, reach the turn.
+		expect(pane!.frames.map(f => f.type)).toEqual(["get_state", "prompt"]);
+		expect(replayConn(h)!.frames.map(f => f.type)).toEqual(["negotiate_protocol", "get_entries"]);
+		expect(d.stdout.join("")).toBe("during replay\n");
+		expect(lines.join("")).toContain("· bash make");
 	});
 
 	test("re-attaching to another process serving the same session replays the bookmark there", async () => {
@@ -872,29 +1099,98 @@ describe("replay after Ctrl-C", () => {
 		const d = deps(["next"]);
 		expect(await run(d.value)).toBe(0);
 		expect(d.notices).toEqual(["re-attached to host-bbbb"]);
-		const frames = h.connections.at(-1)!.frames;
-		expect(frames.map(f => f.type)).toEqual(["get_entries", "get_state", "prompt"]);
-		expect(frames[0]!.since).toBe("leaf-7");
+		expect(paneConn(h).frames.map(f => f.type)).toEqual(["get_state", "prompt"]);
+		expect(replayConn(h)!.frames.find(f => f.type === "get_entries")?.since).toBe("leaf-7");
 		expect(readPaneState(PANE, paneDir)?.bookmark).toBeUndefined();
 	});
 
-	test("/last also replays first", async () => {
+	test("/last also replays first and moves the bookmark to the last replayed entry", async () => {
 		const h = await replayHost("host-aaaa");
 		bookmark("host-aaaa", "leaf-7");
 		const d = deps(["/last"]);
 		expect(await run(d.value)).toBe(0);
-		expect(h.connections.at(-1)!.frames.map(f => f.type)).toEqual(["get_entries", "get_last_assistant_text"]);
-		expect(d.stdout.join("")).toBe("checking\nmissed answer\nlast\n");
+		expect(replayConn(h)!.frames.map(f => f.type)).toEqual(["negotiate_protocol", "get_entries"]);
+		expect(paneConn(h).frames.map(f => f.type)).toEqual(["get_last_assistant_text"]);
+		expect(d.stdout.join("")).toBe("missed answer\nlast\n");
+		expect(readPaneState(PANE, paneDir)?.bookmark).toBe("e5");
+	});
+
+	test("after /last, the next prompt still replays entries that finished after it", async () => {
+		const log: Frame[] = [{ type: "model_change", id: "leaf-7" }, ...missed];
+		const h = await replayHost("host-aaaa", log);
+		bookmark("host-aaaa", "leaf-7");
+		const first = deps(["/last"]);
+		expect(await run(first.value)).toBe(0);
+		expect(first.stdout.join("")).toBe("missed answer\nlast\n");
+		log.push({ type: "message", id: "e6", message: assistant("finished later") });
+		const second = deps(["next"]);
+		expect(await run(second.value)).toBe(0);
+		expect(h.connections.at(-1)!.frames.find(f => f.type === "get_entries")?.since).toBe("e5");
+		expect(second.stdout.join("")).toBe("finished later\nnew answer\n");
+		// The completed turn streamed everything, so nothing replays twice.
+		expect(readPaneState(PANE, paneDir)?.bookmark).toBeUndefined();
+	});
+
+	test("a failed replay keeps the bookmark for the next `?`", async () => {
+		await replayHost("host-aaaa", undefined, true);
+		bookmark("host-aaaa", "leaf-7");
+		const { chrome, lines } = chromeLines();
+		const d = deps(["/last"], { chrome });
+		expect(await run(d.value)).toBe(0);
+		expect(d.stdout.join("")).toBe("last\n");
+		expect(lines.join("")).toContain("could not replay what this pane missed");
+		expect(readPaneState(PANE, paneDir)?.bookmark).toBe("leaf-7");
+	});
+
+	test("an oversized replay clears the bookmark with a notice", async () => {
+		await host(
+			"host-aaaa",
+			c => c.send(READY),
+			(c, f) => {
+				if (f.type === "negotiate_protocol") {
+					c.send({
+						type: "response",
+						id: f.id,
+						command: "negotiate_protocol",
+						success: true,
+						data: { protocolVersion: 2 },
+					});
+				} else if (f.type === "get_entries") {
+					c.send({
+						type: "response",
+						id: f.id,
+						command: "get_entries",
+						success: false,
+						error: "RPC response exceeded the transport limit",
+					});
+				} else if (f.type === "get_last_assistant_text") {
+					c.send({
+						type: "response",
+						id: f.id,
+						command: "get_last_assistant_text",
+						success: true,
+						data: { text: "last" },
+					});
+				}
+			},
+		);
+		bookmark("host-aaaa", "leaf-7");
+		const { chrome, lines } = chromeLines();
+		const d = deps(["/last"], { chrome });
+		expect(await run(d.value)).toBe(0);
+		expect(d.stdout.join("")).toBe("last\n");
+		expect(lines.join("")).toContain("too large to replay");
 		expect(readPaneState(PANE, paneDir)?.bookmark).toBeUndefined();
 	});
 
 	test("unknown_since clears the bookmark, says so once, and still runs the command", async () => {
-		const h = await replayHost("host-aaaa", true);
+		const h = await replayHost("host-aaaa");
 		bookmark("host-aaaa", "gone");
 		const { chrome, lines } = chromeLines();
 		const d = deps(["next"], { chrome });
 		expect(await run(d.value)).toBe(0);
-		expect(h.connections.at(-1)!.frames.map(f => f.type)).toEqual(["get_entries", "get_state", "prompt"]);
+		expect(replayConn(h)!.frames.map(f => f.type)).toEqual(["negotiate_protocol", "get_entries"]);
+		expect(paneConn(h).frames.map(f => f.type)).toEqual(["get_state", "prompt"]);
 		expect(d.stdout.join("")).toBe("new answer\n");
 		expect(lines.filter(line => line.includes("nothing to replay"))).toHaveLength(1);
 		expect(readPaneState(PANE, paneDir)?.bookmark).toBeUndefined();
@@ -945,7 +1241,15 @@ describe("hostlink messages", () => {
 			"host-aaaa",
 			c => c.send(READY),
 			(c, f) => {
-				if (f.type === "get_entries") {
+				if (f.type === "negotiate_protocol") {
+					c.send({
+						type: "response",
+						id: f.id,
+						command: "negotiate_protocol",
+						success: true,
+						data: { protocolVersion: 2 },
+					});
+				} else if (f.type === "get_entries") {
 					c.send({ type: "response", id: f.id, command: "get_entries", success: true, data: { entries: gap } });
 				} else if (f.type === "prompt") {
 					c.send({ type: "response", id: f.id, command: "prompt", success: true });
@@ -2546,6 +2850,35 @@ describe("subagents: /sub and /main", () => {
 		expect(readPaneState(PANE, paneDir)?.subagent).toEqual({ id: SUB_ID, agent: "task" });
 		expect(d.stdout.join("")).toBe("earlier\nsub final\n");
 		expect(lines.join("")).toContain("grep");
+	});
+
+	test("/sub streams text before a tool call on stderr and the final reply on stdout", async () => {
+		writePaneState(PANE, "host-aaaa", paneDir);
+		const narration = {
+			role: "assistant",
+			content: [
+				{ type: "text", text: "sub looking" },
+				{ type: "toolCall", id: "s1", name: "grep", arguments: { pattern: "x" } },
+			],
+		};
+		await subagentHost(
+			"host-aaaa",
+			() => [snapshot()],
+			c => {
+				c.send(subEvent({ type: "message_end", message: narration }));
+				c.send(subEvent({ type: "message_end", message: assistant("sub final") }));
+				c.send(subEvent({ type: "agent_end", messages: [narration, assistant("sub final")] }));
+				c.send(lifecycle("completed"));
+			},
+		);
+		const { chrome, lines } = chromeLines();
+		const d = deps(["/sub"], {
+			chrome,
+			pickSubagent: async listed => listed[0] ?? null,
+		});
+		expect(await run(d.value)).toBe(0);
+		expect(d.stdout.join("")).toBe("earlier\nsub final\n");
+		expect(lines.join("")).toContain("sub looking");
 	});
 
 	test("/sub does not bind a subagent that ended while the picker was open", async () => {

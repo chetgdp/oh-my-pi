@@ -3,7 +3,6 @@
  * `omp-shell` — the `?` client. One process, one host connection, one turn.
  * input (argv, piped stdin) -> parse -> resolve attachment -> turn -> exit code.
  */
-import * as fs from "node:fs";
 import * as path from "node:path";
 import { getAgentDir } from "@oh-my-pi/pi-utils";
 import { loadHostlinkConfig } from "@oh-my-pi/pi-coding-agent/hostlink/config";
@@ -18,7 +17,7 @@ import {
 } from "./commands";
 import { transcriptMarkdown } from "./export";
 import { type Frame, HostSocket } from "@oh-my-pi/pi-coding-agent/modes/rpc/rpc-client-socket";
-import { RpcFrameDecoder } from "@oh-my-pi/pi-coding-agent/modes/rpc/rpc-frame";
+import { requestChunked } from "./rpc-chunked";
 import type { RpcPlanState } from "@oh-my-pi/pi-coding-agent/modes/rpc/rpc-fork-types";
 import helpText from "./help.md" with { type: "text" };
 import { Chrome } from "./output";
@@ -62,6 +61,7 @@ import {
 	replayPeerMessages,
 	runTurn,
 	watchRunningTurn,
+	type ReplayResult,
 	type TurnDeps,
 } from "./turn";
 
@@ -257,7 +257,8 @@ export async function run(deps: MainDeps): Promise<number> {
 		return await withHost(deps, paneKey, host, async (socket, connected) => {
 			const turnDeps = {
 				...deps,
-				saveBookmark: (leafId: string) => setPaneBookmark(paneKey, connected.instanceId, leafId, deps.paneDir),
+				saveBookmark: (leafId: string | null) =>
+					setPaneBookmark(paneKey, connected.instanceId, leafId, deps.paneDir),
 			};
 			if (!(await runChain(socket, steps, turnDeps))) return EXIT_FAIL;
 			if (prompt === null) return EXIT_OK;
@@ -361,7 +362,7 @@ export async function run(deps: MainDeps): Promise<number> {
 async function runChain(
 	socket: HostSocket,
 	steps: readonly ChainStep[],
-	deps: MainDeps & { saveBookmark(leafId: string): void },
+	deps: MainDeps & Pick<TurnDeps, "saveBookmark">,
 ): Promise<boolean> {
 	for (const step of steps) {
 		if (step.kind === "last") {
@@ -420,7 +421,7 @@ async function runPerms(socket: HostSocket, deps: MainDeps): Promise<number> {
  * `/tools`: the host's `/tools` output, captured instead of printed, as a table on stdout.
  * The host has no RPC call that lists tools, so this runs its slash command.
  */
-async function runTools(socket: HostSocket, deps: MainDeps & { saveBookmark(leafId: string): void }): Promise<number> {
+async function runTools(socket: HostSocket, deps: MainDeps & Pick<TurnDeps, "saveBookmark">): Promise<number> {
 	let captured = "";
 	const code = await runTurn(socket, buildPromptRequest("/tools", deps.cwd), "steer", {
 		...deps,
@@ -472,32 +473,16 @@ const EXPORT_TOO_LARGE = "omp-shell: transcript too large to export (over 64 MiB
  * negotiates protocol v2 and reassembles `rpc_chunk` frames (up to 64 MiB).
  */
 async function printTranscript(socket: HostSocket, turns: number | undefined, deps: MainDeps): Promise<number> {
-	const negotiated = (await requestData(
-		socket,
-		{ id: EXPORT_NEGOTIATE_ID, type: "negotiate_protocol", protocolVersion: 2 },
-		deps,
-	)) as { protocolVersion?: unknown } | null;
-	if (negotiated?.protocolVersion !== 2) {
-		if (negotiated !== null) deps.printNotice("omp-shell: the host did not accept RPC protocol v2");
+	const reply = await requestChunked(socket, EXPORT_NEGOTIATE_ID, { id: EXPORT_ID, type: "get_entries" });
+	if (reply.kind === "closed") {
+		deps.printNotice("omp-shell: host closed the connection");
 		return EXIT_FAIL;
 	}
-	socket.send({ id: EXPORT_ID, type: "get_entries" });
-	const decoder = new RpcFrameDecoder();
-	let response: Frame | undefined;
-	try {
-		while (response === undefined) {
-			const raw = await socket.next();
-			if (raw === null) {
-				deps.printNotice("omp-shell: host closed the connection");
-				return EXIT_FAIL;
-			}
-			const frame = decoder.push(raw) as Frame | undefined;
-			if (frame?.type === "response" && frame.id === EXPORT_ID) response = frame;
-		}
-	} catch (error) {
-		deps.printNotice(`omp-shell: ${error instanceof Error ? error.message : String(error)}`);
+	if (reply.kind === "refused" || reply.kind === "error") {
+		deps.printNotice(`omp-shell: ${reply.message}`);
 		return EXIT_FAIL;
 	}
+	const response = reply.response;
 	if (response.success === false) {
 		const error = String(response.error ?? "get_entries failed");
 		deps.printNotice(error.includes("transport limit") ? EXPORT_TOO_LARGE : `omp-shell: ${error}`);
@@ -966,7 +951,7 @@ async function registerAttachment(host: RpcHostEntry, paneKey: string, deps: Mai
 			if (frame === null) return "host closed the connection";
 			if (frame.type === "response" && frame.id === "attach") {
 				if (frame.success !== true) return String(frame.error ?? "attach_shell failed");
-				await replayBookmark(opened.socket, deps, paneKey, host);
+				await replayBookmark(deps, paneKey, host);
 				return null;
 			}
 		}
@@ -994,7 +979,7 @@ async function withHost(
 		});
 		if (opened.ok) {
 			try {
-				await replayBookmark(opened.socket, deps, paneKey, host);
+				await replayBookmark(deps, paneKey, host);
 				return await action(opened.socket, host);
 			} finally {
 				opened.socket.close();
@@ -1013,17 +998,56 @@ async function withHost(
 	throw new Error("unreachable: detach recovery is bounded to one retry");
 }
 
+/** Client id of the replay connection: like the pane's, but never equal to it. */
+function replayClientId(paneKey: string): string {
+	return `${paneClientId(paneKey)}-replay`;
+}
+
 /**
- * Prints what this pane missed since Ctrl-C detached it, once: the bookmark is
- * cleared before the fetch so a failing replay or command never repeats it.
+ * Prints what this pane missed since Ctrl-C detached it. The bookmark moves to the last
+ * printed entry rather than clearing, so a command that starts no turn (`/last`, a mode
+ * flag) leaves later entries for the next `?`. A transient failure keeps it for a retry;
+ * a slice too large to transfer can never fit later, so it clears with a notice.
+ *
+ * The fetch runs on a dedicated connection that ends here: the replay negotiates RPC
+ * protocol v2, and the pane's own connection stays v1 so later event frames decode and
+ * the live frames it buffers meanwhile still reach the turn. It authenticates with the
+ * pane's token but no `attachment` and its own `clientId`: `get_entries` and
+ * `negotiate_protocol` never claim the driver (rpc-host-driver.ts RPC_DRIVER_COMMANDS),
+ * so the pane's attachment and its one-shot detach refusal stay with its main
+ * connection, and host dialogs keep going to that connection only.
  */
-async function replayBookmark(socket: HostSocket, deps: MainDeps, paneKey: string, host: RpcHostEntry): Promise<void> {
+async function replayBookmark(deps: MainDeps, paneKey: string, host: RpcHostEntry): Promise<void> {
 	const state = readPaneState(paneKey, deps.paneDir);
 	if (state?.instanceId !== host.instanceId || state.bookmark === undefined) return;
-	setPaneBookmark(paneKey, host.instanceId, null, deps.paneDir);
-	const outcome = await replayMissed(socket, state.bookmark, deps);
-	if (outcome === "unknown_since") deps.chrome.line("omp-shell: the session moved on; nothing to replay since detach");
-	else if (outcome === "failed") deps.chrome.line("omp-shell: could not replay what this pane missed");
+	const opened = await HostSocket.open(host.endpoint, {
+		type: "auth",
+		token: host.token,
+		surface: "shell",
+		clientId: replayClientId(paneKey),
+	});
+	let replayed: ReplayResult;
+	if (opened.ok) {
+		try {
+			replayed = await replayMissed(opened.socket, state.bookmark, deps);
+		} finally {
+			opened.socket.close();
+		}
+	} else {
+		replayed = { outcome: "failed", lastId: null };
+	}
+	const { outcome, lastId } = replayed;
+	if (outcome === "replayed") {
+		if (lastId !== null) setPaneBookmark(paneKey, host.instanceId, lastId, deps.paneDir);
+	} else if (outcome === "unknown_since") {
+		setPaneBookmark(paneKey, host.instanceId, null, deps.paneDir);
+		deps.chrome.line("omp-shell: the session moved on; nothing to replay since detach");
+	} else if (outcome === "too_large") {
+		setPaneBookmark(paneKey, host.instanceId, null, deps.paneDir);
+		deps.chrome.line("omp-shell: what this pane missed is too large to replay; clearing the bookmark");
+	} else {
+		deps.chrome.line("omp-shell: could not replay what this pane missed");
+	}
 }
 
 /** Starts (or, for a live `resume`, reuses) a host and attaches the pane to it. */

@@ -60,6 +60,16 @@ export function assistantText(message: unknown): string | null {
 	return text.trim().length > 0 ? text : null;
 }
 
+/** Whether an assistant message calls tools; its text then narrates work rather than answering. */
+export function hasToolCalls(message: unknown): boolean {
+	if (typeof message !== "object" || message === null) return false;
+	const content = (message as Record<string, unknown>).content;
+	if (!Array.isArray(content)) return false;
+	return content.some(
+		block => typeof block === "object" && block !== null && (block as Record<string, unknown>).type === "toolCall",
+	);
+}
+
 /** Text of the last assistant message that has any, scanning from the end. */
 export function finalAssistantText(messages: readonly unknown[]): string | null {
 	for (let index = messages.length - 1; index >= 0; index--) {
@@ -136,6 +146,8 @@ export class Chrome {
 	#savedLabel: string | null = null;
 	/** Which agent the spinner reports on: `main`, or `sub <id>` while a subagent is shown. */
 	#target = "main";
+	/** Calls whose `· tool` line this process printed; a result without one gets a name line first. */
+	readonly #shownCalls = new Set<string>();
 
 	constructor(tty: boolean | ChromeOptions = process.stderr.isTTY === true) {
 		const options: ChromeOptions = typeof tty === "boolean" ? { tty } : tty;
@@ -188,19 +200,9 @@ export class Chrome {
 		this.#savedLabel = null;
 	}
 
-	tool(name: string, args: unknown): void {
-		const line = toolLine(name, args);
-		if (!this.#color) {
-			this.line(line);
-		} else {
-			// Styled from the already cut plain line, so escapes never count toward TOOL_LINE_MAX.
-			const shownName = line.slice(2, 2 + name.length);
-			const rest = line.slice(2 + name.length);
-			const color = Object.hasOwn(TOOL_FAMILY_COLOR, name) ? TOOL_FAMILY_COLOR[name] : undefined;
-			const styledName = color ? `${color}${shownName}${RESET}` : shownName;
-			const styledRest = rest.length > 0 ? ` ${DIM}${rest.slice(1)}${RESET}` : "";
-			this.line(`${DIM}·${RESET} ${styledName}${styledRest}`);
-		}
+	tool(name: string, args: unknown, toolCallId?: string): void {
+		if (toolCallId !== undefined) this.#shownCalls.add(toolCallId);
+		this.#toolLine(name, args);
 		const field = Object.hasOwn(MESSAGE_TOOL_FIELD, name) ? MESSAGE_TOOL_FIELD[name] : undefined;
 		const text = field && typeof args === "object" && args !== null ? (args as Record<string, unknown>)[field] : null;
 		if (typeof text === "string") {
@@ -213,10 +215,33 @@ export class Chrome {
 		this.#state = pinTool(this.#state ?? initialState(now, this.#rng), name, now);
 	}
 
+	#toolLine(name: string, args: unknown): void {
+		const line = toolLine(name, args);
+		if (!this.#color) {
+			this.line(line);
+			return;
+		}
+		// Styled from the already cut plain line, so escapes never count toward TOOL_LINE_MAX.
+		const shownName = line.slice(2, 2 + name.length);
+		const rest = line.slice(2 + name.length);
+		const color = Object.hasOwn(TOOL_FAMILY_COLOR, name) ? TOOL_FAMILY_COLOR[name] : undefined;
+		const styledName = color ? `${color}${shownName}${RESET}` : shownName;
+		const styledRest = rest.length > 0 ? ` ${DIM}${rest.slice(1)}${RESET}` : "";
+		this.line(`${DIM}·${RESET} ${styledName}${styledRest}`);
+	}
+
 	/** One full line on stderr, clearing the spinner first. */
 	line(text: string): void {
 		this.#clear();
 		this.#write(`${text}\n`);
+	}
+
+	/** A transient note on the spinner line; the next `line`, draw or `stop` erases it. */
+	status(text: string): void {
+		// Append-only output cannot erase a line, so the note would stay behind.
+		if (this.#dumb) return;
+		this.#write(`\r${text}\x1b[K`);
+		this.#drawn = text;
 	}
 
 	/** An incoming hostlink peer message (`[from <peer>] text`), printed whole; the peer is another agent. */
@@ -235,12 +260,26 @@ export class Chrome {
 		}
 	}
 
+	/** Assistant text written before tool calls; dim so the final reply on stdout stays the focus. */
+	interimText(text: string): void {
+		for (const raw of text.replace(/\n+$/, "").split("\n")) {
+			const clean = raw.replaceAll("\t", "    ").replace(/[\x00-\x1f\x7f\x9b]/g, "");
+			this.line(this.#color ? `${DIM}${clean}${RESET}` : clean);
+		}
+	}
+
 	/**
 	 * The head of a tool result under its tool line, then its last line when the
 	 * middle is cut; red when it failed. A result carrying `details.diff` (edit
-	 * tools) shows the diff instead, `+` green and `-` red.
+	 * tools) shows the diff instead, `+` green and `-` red. A call started before
+	 * this process attached gets its tool name line first, without arguments,
+	 * because the result frame and entry do not carry them.
 	 */
-	toolResult(result: unknown, isError: boolean, toolName = ""): void {
+	toolResult(result: unknown, isError: boolean, toolName = "", toolCallId?: string): void {
+		if (toolCallId !== undefined && !this.#shownCalls.has(toolCallId)) {
+			this.#shownCalls.add(toolCallId);
+			this.#toolLine(toolName || "tool", undefined);
+		}
 		if (this.#state) this.#state = unpinTool(this.#state, this.#now(), this.#rng);
 		const diff = isError ? null : resultDiff(result);
 		const limit = this.#limitFor(toolName, diff !== null);

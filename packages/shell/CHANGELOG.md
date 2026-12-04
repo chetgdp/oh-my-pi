@@ -5,6 +5,7 @@
 ### Added
 
 - Hostlink messages print in shell mode with matching green heads: `[from <peer>]` for incoming messages and `[to <peer>]` under the `peer_send` tool line (peer name from `hostlink.yml`), each followed by the full message text in yellow. Peer messages that arrive between prompts print at the start of the next `?` (a pending Ctrl-C replay shows them in place instead)
+- Ctrl-C shows `waiting to close (Ctrl-C again to exit now)` on the spinner line until the detach finishes
 - `omp-shell --setup` now asks which alias names (space separated, default `?`, prefilled with the ones installed) and which shells to install them into, showing each shell's current omp-shell aliases in a checklist on `/dev/tty`; `--alias <name>` and `--shell fish|bash|zsh` skip the prompts and the confirmation for scripts, `--dry-run` works in both modes, and alias names are validated against shell metacharacters and existing commands on `PATH`. Installing replaces a shell's alias set (dropping an owned fish function or a block line), a foreign function with a chosen name aborts, and unselected shells are untouched. `--uninstall` asks which bindings to remove, including hand-made fish functions that call `omp-shell`
 - Shell command words match in any case (`? /SUB`, `? /A --id x`); model names, session ids and prompt text keep their case
 - The spinner line names the agent it reports on: `10s · read · main`, or `sub <id>` while a `/sub` subagent streams; on a narrow terminal the agent name is dropped first, then the tool name
@@ -27,8 +28,15 @@
 - Added `? /c` as a short name for the host's `/clear`, which empties the context of the attached session and keeps the session
 - Added compaction spinner (two faces, picked at random, with `compacting` label) for `? /compact` and mid-turn auto-compaction; `? /compact` now stays attached until compaction finishes and prints its result
 
+### Changed
+
+- Assistant text written before a tool call now prints at once on stderr, dim on a terminal; stdout keeps only the final reply, live, in replays, and in the `/sub` live stream
+
 ### Fixed
 
+- Ctrl-C detach no longer loses output that arrives while it waits for the bookmark; a `?` that starts no turn (such as `/last`) no longer drops the rest of the pending replay; the bookmark replay fetches on its own short-lived connection, so live frames the running turn sends meanwhile still print
+- A tool result whose call started before a Ctrl-C detach now prints under a `· <tool>` name line instead of appearing with no header after the next `?`
+- A steer into a running turn now prints `steering` instead of `queued`; `queued` is printed only for `/f` follow-ups
 - `? /m <model>` with an unknown model exits 1, alone or in a chain, based on the host's `prompt_result` error rather than matching its output text.
 - Fixed `? /context` and `? /usage` printing raw colour codes: host command output now skips `shell.render` and has escape sequences removed
 - Fixed approval and other prompts with a multi-line title repeating the first line on every arrow key
