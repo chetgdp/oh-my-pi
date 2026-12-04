@@ -206,8 +206,8 @@ function measureAnchor(sheet: HTMLElement | null): number {
 	return header?.offsetHeight ?? 0;
 }
 
-/** Extra px below the sheet where a drag still grabs the handle. */
-const HANDLE_HIT_BAND = 24;
+/** Extra px below the sheet where a drag still grabs the handle: one touch target. */
+const HANDLE_HIT_BAND = 44;
 
 /** .cc-close (9px) plus the sheet's 1px bottom border, as .tb-grabber in shell.css: the strip left below the bar when closed. */
 const SHEET_LIP = 10;

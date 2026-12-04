@@ -1,5 +1,5 @@
 import "./dom-setup";
-import { win } from "./dom-setup";
+import { installAnimationFrames, win } from "./dom-setup";
 import { describe, expect, it } from "bun:test";
 import type { SessionCommandSink } from "../src/lib/session-actions";
 import { navigate, parseRoute } from "../src/lib/route";
@@ -19,6 +19,7 @@ const { act } = await import("react");
 const { UsageScreen } = await import("../src/components/usage/UsageScreen");
 const { ControlCenter } = await import("../src/components/shell/ControlCenter");
 const { writeUiSetting } = await import("../src/lib/ui-setting");
+installAnimationFrames();
 
 /** Bun lacks localStorage; a Map stands in so the Clear setting reads back. */
 const storageHost = globalThis as { localStorage?: unknown };

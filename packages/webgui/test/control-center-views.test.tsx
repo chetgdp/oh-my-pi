@@ -1,5 +1,5 @@
 import "./dom-setup";
-import { win, NativeEvent } from "./dom-setup";
+import { installAnimationFrames, win, NativeEvent } from "./dom-setup";
 import { afterEach, describe, expect, it } from "bun:test";
 import type { ReactNode } from "react";
 import type { RpcModelBrowserResult, RpcModelRolesResult } from "@oh-my-pi/pi-coding-agent/modes/rpc/rpc-types";
@@ -12,6 +12,7 @@ const { createRoot } = await import("react-dom/client");
 const { act, useState } = await import("react");
 const { ControlCenter, useLegacyControlCenterLink } = await import("../src/components/shell/ControlCenter");
 const { useModelsHub } = await import("../src/components/models/useModelsHub");
+installAnimationFrames();
 
 const BROWSER: RpcModelBrowserResult = {
 	mruOrder: [],

@@ -1598,3 +1598,11 @@ TUI focus-agent parity: a subagent's session renders in the main transcript view
 - Open and close by button, Esc or scrim tap run the swipe's own paint path (`play()`/`rest()` in `src/lib/use-sheet-drag.ts`); the var()-based `cc-in`/`cc-out` keyframes are gone. Clip-path transitions with transform so a release retracts the sheet instead of cutting it.
 - Pull lip: closed, the sheet's bottom strip (10px, `SHEET_LIP` in `ControlCenter.tsx`) shows under the top bar as `.tb-grabber`; at pointer down the sheet mounts retracted with the same strip at the same spot. Tap or drag the lip opens; mouse presses capture the pointer. Sheet, lip and bar share the bar colour, no sheet shadow, no line between bar and sheet. Tried first: a 64px pull tab (rejected).
 - Gesture state hardening: opening or closing clears `pulling`; a new press restarts the gesture; an interrupted settle runs its completion instead of dropping it.
+
+## 2026-12-04: Header spacing, lip touch, per-frame sheet motion
+
+- Closed bar 6px shorter: 2px bottom padding while the lip shows, lip right under the status line.
+- Lip tap opens at pointerup, and the synthesized click that follows is dropped (on iOS it landed on the newly mounted sheet). Invisible 18px press band under the pill, middle half of the width.
+- Drag-up band under the open sheet 24px to 44px (`HANDLE_HIT_BAND`).
+- Chevron and title close looked different from a pill swipe: the menu body flashed over the header. Cause: button closes ran transform and clip-path as CSS transitions, which WebKit runs out of step. Every settle now paints transform and clip together per frame, like a drag (`settle()` in `use-sheet-drag.ts`).
+- Flat top bar hover backgrounds only under `(hover: hover)`, so iOS does not keep a grey square on the tapped chevron.

@@ -225,8 +225,12 @@
 	color: var(--fg-muted);
 }
 
-.tb-back:hover {
-	background: var(--bg-overlay);
+/* Hover only where a pointer hovers: iOS keeps :hover on the last tapped spot, so after a chevron tap the shell
+   bar's button showed a grey square through the sheet's close. */
+@media (hover: hover) {
+	.tb-back:hover {
+		background: var(--bg-overlay);
+	}
 }
 
 .tb-bar {
@@ -262,9 +266,13 @@
 	text-align: left;
 }
 
-.tb-title-btn:active,
-.tb-title-btn:hover {
+.tb-title-btn:active {
 	background: var(--bg-overlay);
+}
+@media (hover: hover) {
+	.tb-title-btn:hover {
+		background: var(--bg-overlay);
+	}
 }
 
 .tb-title {
@@ -390,8 +398,10 @@
 	cursor: pointer;
 }
 
-.tb-pull:hover {
-	background: var(--bg-overlay);
+@media (hover: hover) {
+	.tb-pull:hover {
+		background: var(--bg-overlay);
+	}
 }
 
 /* Pull lip: the control center's bottom strip (.cc-close, 9px, plus the sheet's 1px bottom border = SHEET_LIP in
@@ -400,9 +410,9 @@
    visibly swaps and the strip reads as the edge of one sheet tucked under the bar. */
 .tb-grabber {
 	position: absolute;
-	/* Hangs below .sh-topbar (the anchor line): this bar's bottom plus 8px padding and a 1px border. Spans the
-	   bar's full width past its 12px side padding, as the sheet does. */
-	top: calc(100% + 9px);
+	/* Hangs below .sh-topbar (the anchor line): this bar's bottom plus its 2px lip-state padding and a 1px border.
+	   Spans the bar's full width past its 12px side padding, as the sheet does. */
+	top: calc(100% + 3px);
 	left: -12px;
 	right: -12px;
 	z-index: 1;
@@ -417,6 +427,13 @@
 	/* A press here bubbles to the bar's pull handlers. */
 	touch-action: none;
 }
+/* The 10px strip is too thin for a finger; this invisible band extends the press area below the pill. The middle
+   half only, so the transcript's top row stays tappable at the sides. */
+.tb-grabber::before {
+	content: "";
+	position: absolute;
+	inset: 0 25% -18px;
+}
 html:has(.cc) .tb-grabber {
 	visibility: hidden;
 }
@@ -427,6 +444,11 @@ html:has(.cc) .tb-grabber {
 }
 .sh-app:has(.tb-grabber) .sh-topbar {
 	border-bottom-color: transparent;
+	padding-bottom: 2px;
+}
+/* The two text lines set the closed bar's height; back and chevron keep the full touch target. */
+.sh-app:has(.tb-grabber) .sh-topbar .tb-title-btn {
+	min-height: 0;
 }
 .tb-grabber i,
 .cc-close i {

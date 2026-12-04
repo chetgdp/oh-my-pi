@@ -1,4 +1,5 @@
 import type { PointerEvent as ReactPointerEvent, ReactNode, RefObject } from "react";
+import { useRef } from "react";
 import { Ban, ChevronDown, ChevronLeft, ChevronUp } from "lucide-react";
 import type { LiveLine } from "../../lib/live-line";
 import { stopSpeaking, type WrenVoiceState } from "../../lib/wren";
@@ -130,6 +131,21 @@ function LiveText({ line, now }: { line: LiveLine; now?: number }): ReactNode {
 	);
 }
 
+/** Document clicks within this many ms of a lip tap are the tap's own synthesized click. */
+const LIP_CLICK_WINDOW_MS = 500;
+
+type ClickTarget = Pick<HTMLElement, "addEventListener" | "removeEventListener">;
+
+function swallowNextClick(doc: ClickTarget): void {
+	const stop = (ev: unknown): void => {
+		const e = ev as { stopPropagation(): void; preventDefault(): void };
+		e.stopPropagation();
+		e.preventDefault();
+	};
+	doc.addEventListener("click", stop, { capture: true, once: true });
+	setTimeout(() => doc.removeEventListener("click", stop, { capture: true }), LIP_CLICK_WINDOW_MS);
+}
+
 export function TopBar({
 	title,
 	line,
@@ -142,6 +158,7 @@ export function TopBar({
 	voice,
 	onToggleVoice,
 }: TopBarProps): ReactNode {
+	const lipPress = useRef(false);
 	if (!onToggleCc) {
 		if (!onBack) return <span className="tb-title">{title}</span>;
 		return (
@@ -169,22 +186,31 @@ export function TopBar({
 					const target = e.target as unknown as HTMLElement;
 					if (target.closest(".tb-back")) return;
 					pull.current?.onPointerDown(e);
-					// The pill hangs below the bar and holds no button, so capture at once: a mouse leaves the
-					// small grab band before the drag registers, and the leave would cancel it.
-					if (target.closest(".tb-grabber")) e.currentTarget.setPointerCapture?.(e.pointerId);
+					lipPress.current = target.closest(".tb-grabber") !== null;
+					// The pill hangs below the bar and holds no button, so capture at once: a finger or mouse leaves
+					// the small grab band before the drag registers, and the leave would cancel it.
+					if (lipPress.current) e.currentTarget.setPointerCapture?.(e.pointerId);
 				})
 			}
 			onPointerMove={pull && (e => pull.current?.onPointerMove(e))}
-			onPointerUp={pull && (e => pull.current?.onPointerUp(e))}
+			onPointerUp={
+				pull &&
+				(e => {
+					const kind = pull.current?.onPointerUp(e);
+					if (!lipPress.current || kind !== "tap") return;
+					lipPress.current = false;
+					// Open here, not from the click: on touch the synthesized click is hit-tested after the sheet
+					// mounts, so it lands on the scrim or a sheet control instead of the lip. Drop that click.
+					// The element's own document, not the global: tests run the DOM in happy-dom. The DOM-less shim
+					// types do not declare ownerDocument.
+					const bar = e.currentTarget as unknown as { ownerDocument: ClickTarget };
+					swallowNextClick(bar.ownerDocument);
+					onToggleCc();
+				})
+			}
 			onPointerCancel={pull && (() => pull.current?.onPointerCancel())}
 			onLostPointerCapture={pull && (e => pull.current?.onLostPointerCapture(e))}
 			onPointerLeave={pull && (() => pull.current?.onPointerLeave())}
-			// A tap on the lip opens like the chevron. Its press captures the pointer on this bar, so the click
-			// lands here (target is the bar) rather than on the lip; button clicks carry their own target.
-			onClick={e => {
-				const target = e.target as unknown as HTMLElement;
-				if (target === (e.currentTarget as unknown as HTMLElement) || target.closest(".tb-grabber")) toggle();
-			}}
 		>
 			{onBack && (
 				<button type="button" className="tb-back" onClick={onBack} aria-label={backLabel}>

@@ -1,5 +1,5 @@
 import "./dom-setup";
-import { win, NativeEvent } from "./dom-setup";
+import { installAnimationFrames, win, NativeEvent } from "./dom-setup";
 import { describe, expect, it } from "bun:test";
 import { ThinkingLevel } from "@oh-my-pi/pi-agent-core/thinking";
 import type { SessionCommandSink } from "../src/lib/session-actions";
@@ -9,6 +9,7 @@ const { createRoot } = await import("react-dom/client");
 const { act } = await import("react");
 const { ControlCenter } = await import("../src/components/shell/ControlCenter");
 const { writeUiSetting } = await import("../src/lib/ui-setting");
+installAnimationFrames();
 
 /** Bun lacks localStorage; a Map stands in so the Clear setting reads back. */
 const storageHost = globalThis as { localStorage?: unknown };

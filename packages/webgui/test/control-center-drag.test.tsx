@@ -176,6 +176,7 @@ function mountWith(opts: {
 		pullFire: (type: string, clientY: number, at: number, pointerType?: string) =>
 			fireOn(".tb-title-btn", type, clientY, at, pointerType),
 		pullClick: () => clickOn(".tb-title-btn"),
+		lipFire: (type: string, clientY: number, at: number) => fireOn(".tb-grabber", type, clientY, at),
 		cleanup() {
 			act(() => root.unmount());
 			container.remove();
@@ -337,6 +338,18 @@ describe("TopBar pull-to-open", () => {
 		await settleAnimations();
 		expect(calls).toEqual({ open: 0, toggle: 1 });
 		expect(m.sheet()).toBeNull();
+		m.cleanup();
+	});
+
+	test("touch tap on the lip toggles once at pointerup and drops the synthesized click that follows", async () => {
+		const { m, calls } = closed();
+		m.lipFire("pointerdown", 55, 0);
+		m.lipFire("pointerup", 56, 80);
+		expect(calls).toEqual({ open: 0, toggle: 1 });
+		// iOS hit-tests the tap's click after the sheet mounts, so it can land on any control, here the title.
+		m.pullClick();
+		await settleAnimations();
+		expect(calls).toEqual({ open: 0, toggle: 1 });
 		m.cleanup();
 	});
 });
