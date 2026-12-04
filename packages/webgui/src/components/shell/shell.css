@@ -394,16 +394,46 @@
 	background: var(--bg-overlay);
 }
 
+/* Pull lip: the control center's bottom strip (.cc-close, 9px, plus the sheet's 1px bottom border = SHEET_LIP in
+   ControlCenter.tsx), in the top bar's colour. Closed, the sheet is not mounted and .tb-grabber draws the same
+   strip at the same spot; at pointer down the sheet mounts retracted with exactly that strip showing, so nothing
+   visibly swaps and the strip reads as the edge of one sheet tucked under the bar. */
 .tb-grabber {
 	position: absolute;
-	left: 50%;
-	bottom: -5px;
+	/* Hangs below .sh-topbar (the anchor line): this bar's bottom plus 8px padding and a 1px border. Spans the
+	   bar's full width past its 12px side padding, as the sheet does. */
+	top: calc(100% + 9px);
+	left: -12px;
+	right: -12px;
+	z-index: 1;
+	box-sizing: border-box;
+	height: 10px;
+	display: grid;
+	place-items: center;
+	background: var(--bg-raised);
+	border-bottom: 1px solid var(--border);
+	border-radius: 0 0 10px 10px;
+	cursor: pointer;
+	/* A press here bubbles to the bar's pull handlers. */
+	touch-action: none;
+}
+html:has(.cc) .tb-grabber {
+	visibility: hidden;
+}
+/* The lip overlaps the content column's top; keep the transcript clear of it. The bar's bottom border goes
+   transparent (same 1px, so the anchor line does not move) so bar and lip read as one surface. */
+.sh-app:has(.tb-grabber) .sh-main {
+	padding-top: 10px;
+}
+.sh-app:has(.tb-grabber) .sh-topbar {
+	border-bottom-color: transparent;
+}
+.tb-grabber i,
+.cc-close i {
 	width: 36px;
 	height: 4px;
-	margin-left: -18px;
 	border-radius: 2px;
 	background: var(--border-strong);
-	pointer-events: none;
 }
 
 /* Control center: pull-down sheet from the top bar. The scrim is untinted: it only catches taps outside to close. */
@@ -424,34 +454,25 @@
 	display: flex;
 	flex-direction: column;
 	overflow: hidden;
-	background: var(--bg);
-	border-radius: 0 0 22px 22px;
-	box-shadow: var(--shadow-overlay);
+	background: var(--bg-raised);
+	border-bottom: 1px solid var(--border);
+	border-radius: 0 0 10px 10px;
 }
 
 .cc-scrim {
 	touch-action: none;
 	/* The top bar stays undimmed: it is the line the sheet hangs from. */
 	clip-path: inset(var(--cc-anchor, 0px) 0 0 0);
-	animation: cc-fade-in 200ms ease-out;
 }
-.cc {
-	animation: cc-in 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
-}
-/* Closing: slides up, then unmounts (SHEET_EXIT_MS in ControlCenter.tsx). Inert so the top-bar toggle stays reachable. */
-.cc-scrim[data-state="closing"] {
-	pointer-events: none;
-	animation: cc-fade-out 180ms ease-in forwards;
-}
+/* Open/close motion runs through useSheetDrag (play/rest). Closing is inert so the top-bar toggle stays reachable. */
+.cc-scrim[data-state="closing"],
 .cc[data-state="closing"] {
 	pointer-events: none;
-	animation: cc-out 180ms ease-in forwards;
 }
 /* Pulling: mounted off-screen at pointer down; the gesture writes transform/opacity inline. */
 .cc-scrim[data-state="pulling"],
 .cc[data-state="pulling"] {
 	pointer-events: none;
-	animation: none;
 }
 .cc-scrim[data-state="pulling"] {
 	opacity: 0;
@@ -459,43 +480,6 @@
 .cc[data-state="pulling"] {
 	transform: translateY(-100%);
 	clip-path: inset(100% 0 0 0);
-}
-/* Opened by a pull: already in place, no entrance replay. */
-.cc-scrim[data-pulled],
-.cc[data-pulled] {
-	animation: none;
-}
-/* Keyframe open/close mirrors the gestures: the sheet's bottom emerges from / retracts into the
-   top bar's bottom edge (--cc-anchor, set on mount), clipped above it so nothing slides over the bar. */
-@keyframes cc-in {
-	from {
-		transform: translateY(calc(var(--cc-anchor, 0px) - 100%));
-		clip-path: inset(100% 0 0 0);
-	}
-	to {
-		clip-path: inset(var(--cc-anchor, 0px) 0 0 0);
-	}
-}
-@keyframes cc-out {
-	from {
-		clip-path: inset(var(--cc-anchor, 0px) 0 0 0);
-	}
-	to {
-		transform: translateY(calc(var(--cc-anchor, 0px) - 100%));
-		clip-path: inset(100% 0 0 0);
-	}
-}
-@keyframes cc-fade-in {
-	from { opacity: 0; }
-}
-@keyframes cc-fade-out {
-	to { opacity: 0; }
-}
-@media (prefers-reduced-motion: reduce) {
-	.cc-scrim,
-	.cc {
-		animation: none;
-	}
 }
 
 /* Same box as .sh-topbar: the sheet's header covers the real bar exactly, so any offset reads as a jump. */
@@ -506,7 +490,8 @@
 	padding: 8px 12px;
 	padding-top: calc(8px + env(safe-area-inset-top, 0px));
 	background: var(--bg-raised);
-	border-bottom: 1px solid var(--border);
+	/* Transparent, not removed: the 1px keeps this box equal to .sh-topbar, and bar and sheet read as one surface. */
+	border-bottom: 1px solid transparent;
 }
 
 .cc-body {
@@ -514,7 +499,7 @@
 	padding: 4px 12px 8px;
 	display: flex;
 	flex-direction: column;
-	gap: 10px;
+	gap: 8px;
 }
 
 .cc-body > * {
@@ -576,16 +561,16 @@
 
 .cc-toggles {
 	display: grid;
-	grid-template-columns: repeat(4, 1fr);
-	gap: 8px;
+	grid-template-columns: repeat(4, minmax(0, 1fr));
+	gap: 6px;
 }
 
 .cc-tile {
-	min-height: 76px;
-	padding: 10px 12px;
+	min-width: 0;
+	padding: 8px 10px;
 	display: flex;
 	flex-direction: column;
-	gap: 4px;
+	gap: 2px;
 	text-align: left;
 	font: inherit;
 	color: var(--fg);
@@ -695,26 +680,36 @@ button.cc-tile {
 	background: var(--err);
 }
 
+.cc-ctx {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+
+.cc-ctx .cc-meter {
+	flex: 1;
+	min-width: 24px;
+}
+
 .cc-tbtns {
 	display: flex;
-	gap: 8px;
-	margin-top: 4px;
+	gap: 6px;
 }
 
 .cc-tbtns button {
-	flex: 1;
-	height: var(--touch-target);
+	height: 32px;
+	padding: 0 10px;
 	display: flex;
 	align-items: center;
 	justify-content: center;
-	gap: 6px;
+	gap: 4px;
 	font: inherit;
-	font-size: calc(14px * var(--font-scale));
+	font-size: calc(13px * var(--font-scale));
 	font-weight: 700;
 	color: var(--fg);
 	background: none;
 	border: 1px solid var(--border-strong);
-	border-radius: 12px;
+	border-radius: 10px;
 	cursor: pointer;
 }
 
@@ -740,7 +735,7 @@ button.cc-tile {
 
 .cc-seg button {
 	flex: 1;
-	height: 40px;
+	height: 34px;
 	border: none;
 	border-radius: 10px;
 	background: none;
@@ -758,7 +753,7 @@ button.cc-tile {
 }
 
 .cc-tgl {
-	min-height: 72px;
+	padding: 8px 6px;
 	align-items: flex-start;
 	justify-content: space-between;
 }
@@ -777,12 +772,17 @@ button.cc-tile {
 .cc-nm {
 	font-weight: 700;
 	font-size: calc(14px * var(--font-scale));
+	max-width: 100%;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
 }
 
 .cc-rnd {
 	display: grid;
-	grid-template-columns: repeat(auto-fit, minmax(56px, 1fr));
-	gap: 4px;
+	grid-auto-flow: column;
+	grid-auto-columns: minmax(0, 1fr);
+	gap: 2px;
 	padding: 4px 0;
 }
 
@@ -791,20 +791,23 @@ button.cc-tile {
 	flex-direction: column;
 	align-items: center;
 	gap: 4px;
+	padding: 0;
 	border: none;
 	background: none;
 	font: inherit;
 	font-size: calc(11px * var(--font-scale));
+	line-height: 1.2;
+	text-align: center;
 	color: var(--fg-muted);
 	cursor: pointer;
 }
 
 .cc-c {
-	width: 48px;
-	height: 48px;
+	width: 40px;
+	height: 40px;
 	display: grid;
 	place-items: center;
-	border-radius: 24px;
+	border-radius: 20px;
 	background: var(--bg-raised);
 	border: 1px solid var(--border);
 	color: var(--fg);
@@ -828,21 +831,14 @@ button.cc-tile {
 
 .cc-close {
 	flex: none;
-	height: 28px;
-	/* Drags here dismiss the sheet; the body keeps native scrolling. */
-	touch-action: none;
+	height: 9px;
+	background: var(--bg-raised);
 	display: grid;
 	place-items: center;
+	/* Drags here dismiss the sheet; the body keeps native scrolling. */
+	touch-action: none;
 	border: none;
-	background: none;
 	cursor: pointer;
-}
-
-.cc-close i {
-	width: 36px;
-	height: 5px;
-	border-radius: 3px;
-	background: var(--border-strong);
 }
 
 .tb-rename-dialog {

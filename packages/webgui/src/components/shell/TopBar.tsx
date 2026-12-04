@@ -166,8 +166,12 @@ export function TopBar({
 				pull &&
 				((e: ReactPointerEvent<HTMLElement>) => {
 					// The back button keeps plain tap semantics.
-					if ((e.target as unknown as HTMLElement).closest(".tb-back")) return;
+					const target = e.target as unknown as HTMLElement;
+					if (target.closest(".tb-back")) return;
 					pull.current?.onPointerDown(e);
+					// The pill hangs below the bar and holds no button, so capture at once: a mouse leaves the
+					// small grab band before the drag registers, and the leave would cancel it.
+					if (target.closest(".tb-grabber")) e.currentTarget.setPointerCapture?.(e.pointerId);
 				})
 			}
 			onPointerMove={pull && (e => pull.current?.onPointerMove(e))}
@@ -175,6 +179,12 @@ export function TopBar({
 			onPointerCancel={pull && (() => pull.current?.onPointerCancel())}
 			onLostPointerCapture={pull && (e => pull.current?.onLostPointerCapture(e))}
 			onPointerLeave={pull && (() => pull.current?.onPointerLeave())}
+			// A tap on the lip opens like the chevron. Its press captures the pointer on this bar, so the click
+			// lands here (target is the bar) rather than on the lip; button clicks carry their own target.
+			onClick={e => {
+				const target = e.target as unknown as HTMLElement;
+				if (target === (e.currentTarget as unknown as HTMLElement) || target.closest(".tb-grabber")) toggle();
+			}}
 		>
 			{onBack && (
 				<button type="button" className="tb-back" onClick={onBack} aria-label={backLabel}>
@@ -189,7 +199,11 @@ export function TopBar({
 			<button type="button" className="tb-pull" onClick={toggle} aria-label={ccLabel} aria-expanded={ccOpen}>
 				{ccOpen ? <ChevronUp size={20} /> : <ChevronDown size={20} />}
 			</button>
-			{!ccOpen && <span className="tb-grabber" aria-hidden="true" />}
+			{!ccOpen && (
+				<span className="tb-grabber" aria-hidden="true">
+					<i />
+				</span>
+			)}
 		</div>
 	);
 }

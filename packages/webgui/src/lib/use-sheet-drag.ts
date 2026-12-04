@@ -91,10 +91,12 @@ export interface SheetDragOptions {
 	sheetRef: RefObject<HTMLElement | null>;
 	scrimRef: RefObject<HTMLElement | null>;
 	/**
-	 * Viewport y of the line the sheet retracts to (the top bar's bottom edge). The closed sheet's
-	 * bottom sits on it, and the sheet is clipped above it. Read once per gesture.
+	 * Viewport y of the line the sheet retracts to (the top bar's bottom edge). The sheet is clipped
+	 * above it, and the closed sheet's bottom sits `lip` px below it. Read once per gesture.
 	 */
 	anchor: () => number;
+	/** Px of the sheet's bottom edge left showing below the anchor when closed (its pull lip). */
+	lip?: number;
 	/** Pointer down: "open" mode mounts the sheet off-screen here so its height is measurable. */
 	onStart?: () => void;
 	/** Commit animation finished (sheet dismissed / fully open). */
@@ -115,6 +117,10 @@ export interface SheetDragHandlers {
 	onPointerLeave: () => void;
 	/** Returns true (and resets) when the click following a drag must be swallowed. */
 	consumeDragClick: () => boolean;
+	/** Button/Esc/tap open or close: plays a full-travel release on the same paint path as a swipe. */
+	play: () => void;
+	/** Paints the resting position for the mode (open: retracted, tab showing) without animating. */
+	rest: () => void;
 }
 
 const EASE_OUT = "cubic-bezier(0.2, 0.8, 0.2, 1)";
@@ -134,6 +140,8 @@ export function useSheetDrag(opts: SheetDragOptions): SheetDragHandlers {
 	const anchor = useRef(0);
 	const frame = useRef<number | null>(null);
 	const timer = useRef<Timer | undefined>(undefined);
+	/** Completion of the running settle animation; run, never dropped, when something interrupts it. */
+	const pendingThen = useRef<(() => void) | null>(null);
 	const swallowClick = useRef(false);
 
 	const clock = (): number => (optsRef.current.now ?? (() => performance.now()))();
@@ -141,7 +149,7 @@ export function useSheetDrag(opts: SheetDragOptions): SheetDragHandlers {
 		if (travel.current === 0) {
 			anchor.current = optsRef.current.anchor();
 			const h = optsRef.current.sheetRef.current?.offsetHeight ?? 0;
-			travel.current = Math.max(1, h - anchor.current);
+			travel.current = Math.max(1, h - anchor.current - (optsRef.current.lip ?? 0));
 		}
 		return travel.current;
 	};
@@ -153,7 +161,8 @@ export function useSheetDrag(opts: SheetDragOptions): SheetDragHandlers {
 		const a = anchor.current;
 		const transition = duration > 0 ? `${duration}ms ${EASE_OUT}` : "";
 		if (sheet) {
-			sheet.style.transition = transition && `transform ${transition}`;
+			// Clip moves with the transform so the sheet's bottom edge tracks the anchor line through a release.
+			sheet.style.transition = transition && `transform ${transition}, clip-path ${transition}`;
 			sheet.style.transform = `translateY(${pos}px)`;
 			// Hide whatever lies over the top bar: the sheet emerges from (retracts into) the anchor line.
 			sheet.style.clipPath = `inset(${Math.max(0, a - pos)}px 0 0 0)`;
@@ -189,17 +198,29 @@ export function useSheetDrag(opts: SheetDragOptions): SheetDragHandlers {
 		[],
 	);
 
+	// An interrupted settle still owes its completion (onCommit closes, onRevert unmounts a pull). Dropping it
+	// leaves the owner's state half-updated: a sheet that never closes, or a pull that never ends.
+	const finishPending = (): void => {
+		clearTimeout(timer.current);
+		timer.current = undefined;
+		const then = pendingThen.current;
+		pendingThen.current = null;
+		then?.();
+	};
+
 	const settle = (pos: number, duration: number, then: () => void): void => {
 		cancelFrame();
-		clearTimeout(timer.current);
+		finishPending();
 		const d = prefersReducedMotion() ? 0 : duration;
 		paint(pos, d);
 		if (d === 0) {
 			then();
 			return;
 		}
+		pendingThen.current = then;
 		timer.current = setTimeout(() => {
 			timer.current = undefined;
+			pendingThen.current = null;
 			then();
 		}, d);
 	};
@@ -220,8 +241,11 @@ export function useSheetDrag(opts: SheetDragOptions): SheetDragHandlers {
 
 	return {
 		onPointerDown: e => {
-			if (pointer.current !== null || (e.pointerType === "mouse" && e.button !== 0)) return;
-			clearTimeout(timer.current);
+			if (e.pointerType === "mouse" && e.button !== 0) return;
+			// A new press always starts a new gesture: if the last one's pointerup/cancel never arrived, waiting
+			// for it would ignore every later press.
+			cancelFrame();
+			finishPending();
 			pointer.current = e.pointerId;
 			swallowClick.current = false;
 			travel.current = 0;
@@ -293,6 +317,21 @@ export function useSheetDrag(opts: SheetDragOptions): SheetDragHandlers {
 			const swallow = swallowClick.current;
 			swallowClick.current = false;
 			return swallow;
+		},
+		play: () => {
+			const { mode, sheetRef } = optsRef.current;
+			travel.current = 0;
+			const t = measure();
+			const open = mode === "dismiss";
+			// The resting open sheet has no clip-path, and `none` does not interpolate to inset(): paint the
+			// start position explicitly, then flush it so the release transitions instead of jumping.
+			paint(open ? 0 : -t, 0);
+			sheetRef.current?.getBoundingClientRect();
+			settle(open ? -t : 0, SHEET_COMMIT_MS, open ? () => {} : clearStyles);
+		},
+		rest: () => {
+			travel.current = 0;
+			paint(optsRef.current.mode === "dismiss" ? 0 : -measure(), 0);
 		},
 	};
 }

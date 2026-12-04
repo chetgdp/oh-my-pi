@@ -10,8 +10,10 @@ const { act } = await import("react");
 
 const HEIGHT = 600;
 const ANCHOR = 50;
-/** Sheet travel between closed (bottom on the bar edge) and open. */
-const TRAVEL = HEIGHT - ANCHOR;
+/** ControlCenter's SHEET_LIP: the strip of the closed sheet left showing below the bar. */
+const LIP = 10;
+/** Sheet travel between closed (lip showing below the bar edge) and open. */
+const TRAVEL = HEIGHT - ANCHOR - LIP;
 
 describe("SheetDragTracker release", () => {
 	test("dismiss: slow upward drag past 30% of the sheet height commits", () => {
@@ -160,9 +162,7 @@ function mountWith(opts: {
 	const fireOn = (sel: string, type: string, clientY: number, at: number, pointerType = "touch"): void => {
 		clock = at;
 		act(() => {
-			target(sel).dispatchEvent(
-				new win.PointerEvent(type, { bubbles: true, pointerId: 1, pointerType, clientY })
-			);
+			target(sel).dispatchEvent(new win.PointerEvent(type, { bubbles: true, pointerId: 1, pointerType, clientY }));
 			flushFrames();
 		});
 	};
@@ -272,7 +272,8 @@ describe("TopBar pull-to-open", () => {
 		m.pullFire("pointermove", 270, 1000);
 		// Bottom edge = ANCHOR + dy: translateY(-(TRAVEL) + 250).
 		expect(m.sheet()!.style.transform).toBe(`translateY(${-TRAVEL + 250}px)`);
-		expect(m.sheet()!.style.clipPath).toBe(`inset(${ANCHOR + TRAVEL - 250}px 0 0 0)`);
+		// Top clips at the anchor line, so nothing of the sheet shows over the top bar.
+		expect(m.sheet()!.style.clipPath).toStartWith(`inset(${ANCHOR + TRAVEL - 250}px 0 `);
 		m.pullFire("pointerup", 270, 2000);
 		m.pullClick();
 		await settleAnimations();

@@ -323,14 +323,10 @@ describe("ControlCenter", () => {
 		t.cleanup();
 	});
 
-	it("the Settings tile closes the sheet and opens Settings", () => {
+	it("the Settings button closes the sheet and opens Settings", () => {
 		const h = harness(createFakeSink().sink);
 		const t = mount(<ControlCenter {...h.props} />);
-		const tile = Array.from(t.container.querySelectorAll("button.cc-tile")).find(b =>
-			b.textContent?.startsWith("Settings"),
-		) as unknown as { click(): void; textContent: string } | undefined;
-		expect(tile?.textContent).toContain("World Auto");
-		act(() => tile?.click());
+		act(() => t.findButtonByText("Settings")?.click());
 		expect(h.closes).toBe(1);
 		expect(h.toggles).toEqual(["settings"]);
 		t.cleanup();

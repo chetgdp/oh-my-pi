@@ -16,6 +16,7 @@ Finished work lives in HISTORY.md
 - https://diffs.com/words
 
 ### ux
+- bug: pull lip goes dead. Press the lip (sheet opens), press the sheet's pill (sheet retracts to the lip), then the lip no longer responds. Seen on the user's device 2026-12-04; not reproduced in headless Chrome (touch 375px, mouse 1200px). The state hardening in HISTORY 2026-12-04 did not fix it. Device and browser not yet recorded.
 - shell mode: refine per-tool kaomoji (`TOOL_KAOMOJI` in `packages/shell/src/spinner.ts`, preview with `bun scripts/preview_kaomoji.ts`); grep uses the pacing face, maybe move it to `wait` and give grep a search face
 - https://webdev.teknium.io/ idk but make it nice
 - new desktop transcrkpt design, intelligent columns, text and tools

@@ -1590,3 +1590,11 @@ TUI focus-agent parity: a subagent's session renders in the main transcript view
 - `/shader?bench=gpu` (`src/splash/gpu-bench.ts`): WebGPU compile timing. `/shader` panel and a Display section at the top of Settings show the scene backend, why WebGPU was skipped, standalone state, viewport vs screen height and top inset.
 - Settings scrolls on the phone: `.st-screen` is its own scroll container (the shell slot clips).
 - iOS status bar strip: the root background takes the scene's top colour (`--bg-strip`, mean of the frame's top 2%, updated with the scene light), so the strip above the page continues the sky instead of showing white. Flat and Off fall back to the theme colour.
+
+## 2026-12-04: Narrow desktop inspector, compact control center, pull lip
+
+- Subagents column on desktop from 720px (`(min-width: 1100px), (min-width: 720px) and (pointer: fine)`, `INSPECTOR_QUERY` in `src/lib/layout.ts`); below 1100px it starts as a rail with its own saved choice (`webgui.inspectorCollapsedNarrow`, `AppShell.tsx`). Touch devices still drop it below 1100px. Commit 018a99c52b.
+- Control center fits an iPhone 13 mini (sheet 567px at 375x812, was 772px with 23px cut off): Context is one row (percent, meter, Compact, Handoff), toggles are one-line tiles (Plan, Voice, Tools, Wrap; aria labels keep the full names), Settings moved to the round-button row (its World label is gone), segment and round buttons smaller.
+- Open and close by button, Esc or scrim tap run the swipe's own paint path (`play()`/`rest()` in `src/lib/use-sheet-drag.ts`); the var()-based `cc-in`/`cc-out` keyframes are gone. Clip-path transitions with transform so a release retracts the sheet instead of cutting it.
+- Pull lip: closed, the sheet's bottom strip (10px, `SHEET_LIP` in `ControlCenter.tsx`) shows under the top bar as `.tb-grabber`; at pointer down the sheet mounts retracted with the same strip at the same spot. Tap or drag the lip opens; mouse presses capture the pointer. Sheet, lip and bar share the bar colour, no sheet shadow, no line between bar and sheet. Tried first: a 64px pull tab (rejected).
+- Gesture state hardening: opening or closing clears `pulling`; a new press restarts the gesture; an interrupted settle runs its completion instead of dropping it.

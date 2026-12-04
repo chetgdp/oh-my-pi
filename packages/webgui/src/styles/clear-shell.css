@@ -117,6 +117,12 @@ html.ui-clear .sh-topbar :is(.tb-title-btn, .tb-back, .tb-pull):active {
 }
 
 html.ui-clear .tb-grabber {
+	background: var(--clear-glass-bg-plus);
+	border: var(--clear-glass-border);
+	border-top: none;
+}
+
+html.ui-clear :is(.tb-grabber, .cc-close) i {
 	background: var(--clear-fg);
 }
 
@@ -289,6 +295,11 @@ html.ui-clear :is(.cc, .sh-panel-overlay, .tb-rename-dialog, .tb-confirm-dialog)
 	box-shadow: var(--clear-glass-shadow);
 }
 
+/* The control center is the top bar's own surface pulled down, so it casts no shadow. */
+html.ui-clear .cc {
+	box-shadow: none;
+}
+
 /* No glass over text: the control center takes layout space at the top of the content column
    (--cc-push is its height below the top bar, set by ControlCenter.tsx while open). */
 html.ui-clear .sh-main {
@@ -338,6 +349,10 @@ html.ui-clear .sh-app:has(~ .sh-panel-overlay) {
 html.ui-clear :is(.cc > .tb-bar, .sh-panel-header) {
 	background: transparent;
 	border-bottom-color: color-mix(in oklab, var(--clear-fg) 22%, transparent);
+}
+
+html.ui-clear .cc > .tb-bar {
+	border-bottom-color: transparent;
 }
 
 /* Tiles: a lighter glass step inside the sheet. */
@@ -393,10 +408,6 @@ html.ui-clear .sh-inspector .pa-title {
 /* Context level on the wide tile: ink text (theme tones fail AA on glass); the danger rim stays. */
 html.ui-clear .cc-tile--wide[data-level] .cc-big {
 	color: var(--clear-fg);
-}
-
-html.ui-clear .cc-close i {
-	background: var(--clear-fg);
 }
 
 /* Filled buttons keep their colour; their labels lose the halo, which would smear on the fill. */

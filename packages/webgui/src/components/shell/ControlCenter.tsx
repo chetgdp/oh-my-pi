@@ -23,16 +23,10 @@ import type { SessionCommandSink, ThinkingLevel } from "../../lib/session-action
 import { clearContext, compact, handoff, newSession } from "../../lib/session-actions";
 import { notify } from "../../lib/notify";
 import { browserWindow } from "../../lib/dom";
-import { prefersReducedMotion, type SheetDragHandlers, useSheetDrag } from "../../lib/use-sheet-drag";
+import { prefersReducedMotion, SHEET_COMMIT_MS, type SheetDragHandlers, useSheetDrag } from "../../lib/use-sheet-drag";
 import { CONTEXT_CRIT_PERCENT, type ContextUsageLevel } from "../../lib/context-usage";
 import { replaceWithCanonicalHash, type Route } from "../../lib/route";
-import { formatWorldHour, readWorldSetting, subscribeWorldSetting } from "../../lib/world-setting";
 import { readUiSetting, subscribeUiSetting } from "../../lib/ui-setting";
-
-function worldLabel(): string {
-	const s = readWorldSetting();
-	return s.mode === "auto" ? "Auto" : formatWorldHour(s.hour);
-}
 
 export type ControlCenterPanel = "todos" | "hub" | "subagents" | "usage" | "info";
 
@@ -183,8 +177,8 @@ async function runAction(sink: SessionCommandSink, action: ContextActionKind): P
 	}
 }
 
-/** Matches the `cc-out` animation in shell.css. */
-const SHEET_EXIT_MS = 180;
+/** Same duration as a swipe dismiss so both closes look alike. */
+const SHEET_EXIT_MS = SHEET_COMMIT_MS;
 /**
  * Viewport y of the top bar's bottom edge (where the grabber sits): the closed sheet's bottom
  * line. Falls back to the sheet's own header height when the shell bar is absent.
@@ -215,19 +209,8 @@ function measureAnchor(sheet: HTMLElement | null): number {
 /** Extra px below the sheet where a drag still grabs the handle. */
 const HANDLE_HIT_BAND = 24;
 
-/** Opens the Settings screen (World hour, background); the sub line shows the World choice. */
-function SettingsTile({ onOpen }: { onOpen: () => void }): ReactNode {
-	const world = useSyncExternalStore(subscribeWorldSetting, worldLabel, worldLabel);
-	return (
-		<button type="button" className="cc-tile" onClick={onOpen}>
-			<span className="cc-h">
-				<Settings size={15} />
-			</span>
-			<span className="cc-nm">Settings</span>
-			<span className="cc-sub">World {world}</span>
-		</button>
-	);
-}
+/** .cc-close (9px) plus the sheet's 1px bottom border, as .tb-grabber in shell.css: the strip left below the bar when closed. */
+const SHEET_LIP = 10;
 
 export function ControlCenter(props: ControlCenterProps): ReactNode {
 	const { open, onClose, onOpen, busy, sink, onOpenPanel, view, onViewChange, models } = props;
@@ -270,6 +253,7 @@ export function ControlCenter(props: ControlCenterProps): ReactNode {
 		sheetRef,
 		scrimRef,
 		anchor: () => measureAnchor(sheetRef.current),
+		lip: SHEET_LIP,
 		onCommit: () => {
 			dragDismissed.current = true;
 			onClose();
@@ -281,6 +265,7 @@ export function ControlCenter(props: ControlCenterProps): ReactNode {
 		sheetRef,
 		scrimRef,
 		anchor: () => measureAnchor(sheetRef.current),
+		lip: SHEET_LIP,
 		onStart: () => setPulling(true),
 		onCommit: () => {
 			setPulled(true);
@@ -337,6 +322,16 @@ export function ControlCenter(props: ControlCenterProps): ReactNode {
 	useLayoutEffect(() => {
 		if (open) clearInline();
 	}, [open]);
+	useLayoutEffect(() => {
+		if (open && !pulled) pull.play();
+	}, [open]);
+	// Mounted at pointer down: sit at the retracted spot (tab where the bar's tab was) before the first frame.
+	useLayoutEffect(() => {
+		if (pulling) pull.rest();
+	}, [pulling]);
+	useLayoutEffect(() => {
+		if (closing) drag.play();
+	}, [closing]);
 	// Closing the sheet returns it to home; the hub drops its picker/login with it.
 	const resetRef = useRef({ onViewChange, models });
 	resetRef.current = { onViewChange, models };
@@ -379,9 +374,14 @@ export function ControlCenter(props: ControlCenterProps): ReactNode {
 		};
 	});
 
-	useEffect(() => {
+	// Layout effect: a passive effect lets the browser paint one frame with the sheet unmounted before the exit animation mounts it again.
+	useLayoutEffect(() => {
 		const was = wasOpen.current;
 		wasOpen.current = open;
+		// A pull ends once the sheet opens or closes. If a pull's pointerup or revert never reached the hook, a
+		// stale `pulling` would keep the closed sheet mounted at the lip, inert (pulling ignores pointers) and
+		// covering the bar's lip (hidden while a sheet is mounted), so the lip could not be pressed again.
+		setPulling(false);
 		if (open) {
 			dragDismissed.current = false;
 			setClosing(false);
@@ -525,7 +525,6 @@ export function ControlCenter(props: ControlCenterProps): ReactNode {
 						ref={scrimRef}
 						className="cc-scrim"
 						data-state={sheetState}
-						data-pulled={pulled ? "" : undefined}
 						onPointerDown={e => {
 							// Hit band: a drag starting just below the sheet grabs the handle.
 							const bottom = sheetRef.current?.getBoundingClientRect().bottom;
@@ -548,7 +547,6 @@ export function ControlCenter(props: ControlCenterProps): ReactNode {
 						role="dialog"
 						aria-modal="true"
 						aria-label="Control center"
-						data-pulled={pulled ? "" : undefined}
 					>
 						{props.header}
 						{nested && (
@@ -603,26 +601,28 @@ export function ControlCenter(props: ControlCenterProps): ReactNode {
 											Context
 											{ctxMeta && <span className="cc-go cc-meta">{ctxMeta}</span>}
 										</span>
-										<span className="cc-big">
-											{ctx.percent === null ? "–" : `${Math.round(ctx.percent)}%`}
-										</span>
-										<div className="cc-meter" data-level={ctx.level}>
-											<i style={{ width: `${Math.min(100, Math.max(0, ctx.percent ?? 0))}%` }} />
-										</div>
-										<div className="cc-tbtns">
-											<button
-												type="button"
-												className={crit ? "cc-solid" : undefined}
-												disabled={lock}
-												onClick={() => ask("compact")}
-											>
-												<Shrink size={16} />
-												Compact
-											</button>
-											<button type="button" disabled={lock} onClick={() => ask("handoff")}>
-												<Hand size={16} />
-												Handoff
-											</button>
+										<div className="cc-ctx">
+											<span className="cc-big">
+												{ctx.percent === null ? "–" : `${Math.round(ctx.percent)}%`}
+											</span>
+											<div className="cc-meter" data-level={ctx.level}>
+												<i style={{ width: `${Math.min(100, Math.max(0, ctx.percent ?? 0))}%` }} />
+											</div>
+											<div className="cc-tbtns">
+												<button
+													type="button"
+													className={crit ? "cc-solid" : undefined}
+													disabled={lock}
+													onClick={() => ask("compact")}
+												>
+													<Shrink size={14} />
+													Compact
+												</button>
+												<button type="button" disabled={lock} onClick={() => ask("handoff")}>
+													<Hand size={14} />
+													Handoff
+												</button>
+											</div>
 										</div>
 										{busy && <span className="cc-sub">Available when this turn ends.</span>}
 									</div>
@@ -652,13 +652,14 @@ export function ControlCenter(props: ControlCenterProps): ReactNode {
 									<button
 										type="button"
 										className={`cc-tile cc-tgl${props.planMode ? " cc-on" : ""}`}
+										aria-label="Plan mode"
 										aria-pressed={props.planMode}
 										onClick={props.onTogglePlan}
 									>
 										<span className="cc-h">
 											<ListChecks size={15} />
 										</span>
-										<span className="cc-nm">Plan mode</span>
+										<span className="cc-nm">Plan</span>
 										<span className="cc-sub">{props.planMode ? "On" : "Off"}</span>
 									</button>
 									<button
@@ -688,21 +689,16 @@ export function ControlCenter(props: ControlCenterProps): ReactNode {
 									<button
 										type="button"
 										className={`cc-tile cc-tgl${props.codeWrap ? " cc-on" : ""}`}
+										aria-label="Wrap code"
 										aria-pressed={props.codeWrap}
 										onClick={props.onToggleCodeWrap}
 									>
 										<span className="cc-h">
 											<WrapText size={15} />
 										</span>
-										<span className="cc-nm">Wrap code</span>
+										<span className="cc-nm">Wrap</span>
 										<span className="cc-sub">{props.codeWrap ? "On" : "Off"}</span>
 									</button>
-									<SettingsTile
-										onOpen={() => {
-											onClose();
-											props.onOpenSettings();
-										}}
-									/>
 								</div>
 								<div className="cc-rnd">
 									{props.onRename && (
@@ -743,6 +739,18 @@ export function ControlCenter(props: ControlCenterProps): ReactNode {
 											<RotateCcw size={18} />
 										</span>
 										New session
+									</button>
+									<button
+										type="button"
+										onClick={() => {
+											onClose();
+											props.onOpenSettings();
+										}}
+									>
+										<span className="cc-c">
+											<Settings size={18} />
+										</span>
+										Settings
 									</button>
 								</div>
 								{clear && confirmDialog}
