@@ -73,7 +73,7 @@ import { useModelsHub } from "./components/models/useModelsHub";
 import { PinnedSubagents } from "./components/agents/PinnedSubagents";
 import { pinnedRows } from "./lib/pinned-subagents-model";
 import { loadDismissed, saveDismissed } from "./lib/pinned-dismissed";
-import { BP_LG } from "./lib/layout";
+import { INSPECTOR_QUERY } from "./lib/layout";
 import { useCodeWrap } from "./lib/code-wrap";
 
 // React.lazy keeps a rejected import forever; LazyModule retries a failed chunk load.
@@ -398,9 +398,9 @@ export function App(): ReactNode {
 
 	const uiClear = useSyncExternalStore(subscribeUiSetting, readUiSetting) === "clear";
 
-	const [wide, setWide] = useState(() => browserWindow.matchMedia(`(min-width: ${BP_LG}px)`).matches);
+	const [wide, setWide] = useState(() => browserWindow.matchMedia(INSPECTOR_QUERY).matches);
 	useEffect(() => {
-		const update = () => setWide(browserWindow.matchMedia(`(min-width: ${BP_LG}px)`).matches);
+		const update = () => setWide(browserWindow.matchMedia(INSPECTOR_QUERY).matches);
 		browserWindow.addEventListener("resize", update);
 		return () => browserWindow.removeEventListener("resize", update);
 	}, []);

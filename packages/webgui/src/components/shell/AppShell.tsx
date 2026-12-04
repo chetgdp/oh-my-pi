@@ -1,7 +1,8 @@
 import { PanelLeft, PanelRight } from "lucide-react";
 import type { ReactNode } from "react";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { browserWindow } from "../../lib/dom";
+import { BP_LG } from "../../lib/layout";
 
 interface AppShellProps {
 	/** Omitted on the sessions list: its own header carries the buttons. */
@@ -20,23 +21,27 @@ interface AppShellProps {
 
 const SIDEBAR_KEY = "webgui.sidebarCollapsed";
 const INSPECTOR_KEY = "webgui.inspectorCollapsed";
+/** Separate key so a narrow desktop window keeps its own choice without changing the wide layout's. */
+const INSPECTOR_NARROW_KEY = "webgui.inspectorCollapsedNarrow";
+const NARROW_QUERY = `(max-width: ${BP_LG - 1}px)`;
 
-function readCollapsed(key: string): boolean {
+function readCollapsed(key: string, fallback: boolean): boolean {
 	try {
-		return browserWindow.localStorage.getItem(key) === "1";
+		const value = browserWindow.localStorage.getItem(key);
+		return value === null ? fallback : value === "1";
 	} catch {
-		return false;
+		return fallback;
 	}
 }
 
-function useCollapsed(key: string): [boolean, () => void] {
-	const [collapsed, setCollapsed] = useState(() => readCollapsed(key));
+function useCollapsed(key: string, fallback = false): [boolean, () => void] {
+	const [collapsed, setCollapsed] = useState(() => readCollapsed(key, fallback));
+	useEffect(() => setCollapsed(readCollapsed(key, fallback)), [key, fallback]);
 	const toggle = useCallback(() => {
 		setCollapsed(prev => {
 			const next = !prev;
 			try {
-				if (next) browserWindow.localStorage.setItem(key, "1");
-				else browserWindow.localStorage.removeItem(key);
+				browserWindow.localStorage.setItem(key, next ? "1" : "0");
 			} catch {
 				// Storage unavailable: the choice lasts until reload.
 			}
@@ -46,9 +51,24 @@ function useCollapsed(key: string): [boolean, () => void] {
 	return [collapsed, toggle];
 }
 
+function readNarrow(): boolean {
+	return typeof browserWindow.matchMedia === "function" && browserWindow.matchMedia(NARROW_QUERY).matches;
+}
+
+function useNarrow(): boolean {
+	const [narrow, setNarrow] = useState(readNarrow);
+	useEffect(() => {
+		const update = () => setNarrow(readNarrow());
+		browserWindow.addEventListener("resize", update);
+		return () => browserWindow.removeEventListener("resize", update);
+	}, []);
+	return narrow;
+}
+
 export function AppShell({ topbar, sidebar, inspector, alert, now, composer, children }: AppShellProps): ReactNode {
 	const [sidebarCollapsed, toggleSidebar] = useCollapsed(SIDEBAR_KEY);
-	const [inspectorCollapsed, toggleInspector] = useCollapsed(INSPECTOR_KEY);
+	const narrow = useNarrow();
+	const [inspectorCollapsed, toggleInspector] = useCollapsed(narrow ? INSPECTOR_NARROW_KEY : INSPECTOR_KEY, narrow);
 	const classes = ["sh-app"];
 	if (!sidebar && !inspector) classes.push("sh-app--solo");
 	else if (!inspector) classes.push("sh-app--no-inspector");

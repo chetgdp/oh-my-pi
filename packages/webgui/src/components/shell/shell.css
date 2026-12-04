@@ -35,8 +35,8 @@
 	}
 }
 
-/* --bp-lg (1100px): inspector appears */
-@media (min-width: 1100px) {
+/* --bp-lg (1100px), or --bp-md with a mouse: inspector appears. Mirrors INSPECTOR_QUERY in lib/layout.ts. */
+@media (min-width: 1100px), (min-width: 720px) and (pointer: fine) {
 	.sh-app {
 		grid-template-areas:
 			"sidebar topbar inspector"
@@ -47,7 +47,7 @@
 }
 
 /* Sidebar without an inspector (Agent Hub): the main column takes the rest, no reserved track. */
-@media (min-width: 1100px) {
+@media (min-width: 1100px), (min-width: 720px) and (pointer: fine) {
 	.sh-app--no-inspector {
 		grid-template-areas:
 			"sidebar topbar"
@@ -141,7 +141,7 @@
 	}
 }
 
-@media (min-width: 1100px) {
+@media (min-width: 1100px), (min-width: 720px) and (pointer: fine) {
 	.sh-inspector {
 		display: flex;
 	}
