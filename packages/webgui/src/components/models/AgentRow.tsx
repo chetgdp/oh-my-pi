@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from "react";
+import { ChevronDown, ChevronRight } from "lucide-react";
 import type { RpcAgentInfo } from "@oh-my-pi/pi-coding-agent/modes/rpc/rpc-types";
 
 export interface AgentRowProps {
@@ -72,7 +73,7 @@ export function AgentRow({
 		agent.resolved?.name ?? (agent.patterns && agent.patterns.length > 0 ? agent.patterns[0] : "default");
 
 	return (
-		<div className={`ag-row${isDimmed ? " ag-row--dimmed" : ""}`}>
+		<div className={`cc-tile ag-row${isDimmed ? " ag-row--dimmed" : ""}`}>
 			<div
 				className="ag-header"
 				role="button"
@@ -86,11 +87,12 @@ export function AgentRow({
 				}}
 			>
 				<div className="ag-header-left">
-					<span className="ag-name">{agent.name}</span>
+					<span className="cc-nm ag-name">{agent.name}</span>
 					<span className="ag-badge ag-badge--source">{agent.source}</span>
 					{agent.isDefaultTaskAgent && <span className="ag-badge ag-badge--default">default task agent</span>}
 				</div>
 				<div className="ag-header-right">
+					<span className="ag-sub cc-sub">{resolvedModelName}</span>
 					<button
 						type="button"
 						role="switch"
@@ -104,6 +106,7 @@ export function AgentRow({
 					>
 						<span className="ag-toggle-thumb" />
 					</button>
+					{expanded ? <ChevronDown size={15} className="cc-go" /> : <ChevronRight size={15} className="cc-go" />}
 				</div>
 			</div>
 
@@ -149,24 +152,24 @@ export function AgentRow({
 								<span className="ag-badge ag-badge--source">{agent.prewalk?.source ?? "none"}</span>
 							</div>
 							<div className="ag-control-actions">
-								<div className="ag-segmented" role="radiogroup">
+								<div className="cc-seg ag-segmented" role="radiogroup">
 									<button
 										type="button"
-										className={`ag-segmented-btn${prewalkSeg === "on" ? " ag-segmented-btn--active" : ""}`}
+										className={`ag-segmented-btn${prewalkSeg === "on" ? " ag-segmented-btn--active cc-on" : ""}`}
 										onClick={() => onSetPrewalk(agent.name, "on")}
 									>
 										On
 									</button>
 									<button
 										type="button"
-										className={`ag-segmented-btn${prewalkSeg === "off" ? " ag-segmented-btn--active" : ""}`}
+										className={`ag-segmented-btn${prewalkSeg === "off" ? " ag-segmented-btn--active cc-on" : ""}`}
 										onClick={() => onSetPrewalk(agent.name, "off")}
 									>
 										Off
 									</button>
 									<button
 										type="button"
-										className={`ag-segmented-btn${prewalkSeg === "custom" ? " ag-segmented-btn--active" : ""}`}
+										className={`ag-segmented-btn${prewalkSeg === "custom" ? " ag-segmented-btn--active cc-on" : ""}`}
 										onClick={() => {
 											if (prewalkSeg !== "custom") {
 												setCustomPrewalk(agent.prewalk?.effective ?? "");
@@ -212,24 +215,24 @@ export function AgentRow({
 								<span className="ag-badge ag-badge--source">{agent.advisor?.source ?? "none"}</span>
 							</div>
 							<div className="ag-control-actions">
-								<div className="ag-segmented" role="radiogroup">
+								<div className="cc-seg ag-segmented" role="radiogroup">
 									<button
 										type="button"
-										className={`ag-segmented-btn${advisorSeg === "on" ? " ag-segmented-btn--active" : ""}`}
+										className={`ag-segmented-btn${advisorSeg === "on" ? " ag-segmented-btn--active cc-on" : ""}`}
 										onClick={() => onSetAdvisor(agent.name, "on")}
 									>
 										On
 									</button>
 									<button
 										type="button"
-										className={`ag-segmented-btn${advisorSeg === "off" ? " ag-segmented-btn--active" : ""}`}
+										className={`ag-segmented-btn${advisorSeg === "off" ? " ag-segmented-btn--active cc-on" : ""}`}
 										onClick={() => onSetAdvisor(agent.name, "off")}
 									>
 										Off
 									</button>
 									<button
 										type="button"
-										className={`ag-segmented-btn${advisorSeg === "custom" ? " ag-segmented-btn--active" : ""}`}
+										className={`ag-segmented-btn${advisorSeg === "custom" ? " ag-segmented-btn--active cc-on" : ""}`}
 										onClick={() => {
 											if (advisorSeg !== "custom") {
 												setCustomAdvisor(agent.advisor?.effective ?? "");

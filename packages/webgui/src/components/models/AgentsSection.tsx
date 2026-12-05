@@ -16,7 +16,7 @@ export function AgentsSection({
 	}
 
 	return (
-		<div className="ag-section">
+		<div className="md-grid ag-section">
 			{agents.agents.map(agent => (
 				<AgentRow
 					key={agent.name}

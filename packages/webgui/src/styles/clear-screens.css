@@ -81,9 +81,6 @@ html.ui-clear
 html.ui-clear
 :is(
 	.mps-kind-tab--active,
-	.mps-level--active,
-	.mps-persist-btn--active,
-	.mps-btn--confirm,
 	.login-btn-primary,
 	.us-redeem-btn,
 	.md-new-role-submit,
@@ -95,15 +92,16 @@ html.ui-clear
 }
 
 /* Segmented controls: glass outline; the pressed segment is a key-lit wash, not a solid tile. */
-html.ui-clear :is(.mps-segmented, .ag-segmented, .st-screen .cc-seg) {
+html.ui-clear :is(.ag-segmented, .st-screen .cc-seg, .mps-view .cc-seg, .md-screen .cc-seg) {
 	border: var(--clear-glass-border);
 	background: transparent;
 }
 html.ui-clear
 :is(
-	.mps-segmented-btn--active,
 	.ag-segmented-btn--active,
-	.st-screen .cc-seg button.cc-on
+	.st-screen .cc-seg button.cc-on,
+	.mps-view .cc-seg button.cc-on,
+	.md-screen .cc-seg button.cc-on
 ) {
 	border: 1px solid var(--clear-glass-border-lit);
 	background: var(--clear-accent-wash);
@@ -246,7 +244,6 @@ html.ui-clear
 		.md-badge,
 		.ag-badge,
 		.mps-tag,
-		.mps-role-chip,
 		.md-tag-chip
 	) {
 	border: var(--clear-glass-border);

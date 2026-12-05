@@ -39,16 +39,16 @@ export function CycleOrderEditor({ roles, cycleOrder, onChange }: CycleOrderEdit
 	const [expanded, setExpanded] = useState(false);
 
 	return (
-		<div className="md-cycle-editor">
+		<div className="cc-tile md-cycle-editor">
 			<button
 				type="button"
-				className="md-cycle-toggle"
+				className="cc-h md-cycle-toggle"
 				onClick={() => setExpanded(prev => !prev)}
 				aria-expanded={expanded}
 			>
 				<span className="md-cycle-title">Quick-switch cycle</span>
-				<span className="md-cycle-count">({cycleOrder.length})</span>
-				{expanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+				<span className="cc-meta md-cycle-count">{cycleOrder.length}</span>
+				<span className="cc-go">{expanded ? <ChevronUp size={15} /> : <ChevronDown size={15} />}</span>
 			</button>
 
 			{expanded && (
@@ -65,7 +65,7 @@ export function CycleOrderEditor({ roles, cycleOrder, onChange }: CycleOrderEdit
 											onChange={() => onChange(toggleCycleRole(cycleOrder, role.id))}
 										/>
 										<span className="md-cycle-name">{role.name}</span>
-										<span className="md-cycle-id">{role.id}</span>
+										{role.id !== role.name && <span className="md-cycle-id">{role.id}</span>}
 									</label>
 
 									{checked && (

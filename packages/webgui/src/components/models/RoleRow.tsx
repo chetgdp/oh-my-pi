@@ -1,7 +1,7 @@
 import { useState, type ReactNode, type MouseEvent, type KeyboardEvent } from "react";
 import type { RpcModelRole } from "@oh-my-pi/pi-coding-agent/modes/rpc/rpc-types";
 import type { RoleStorage } from "./contract";
-import { Trash2 } from "lucide-react";
+import { ChevronRight, Trash2 } from "lucide-react";
 
 export interface RoleRowProps {
 	role: RpcModelRole;
@@ -85,7 +85,7 @@ export function RoleRow({ role, storage, onClick, onClearRole, onDeleteRole, onS
 
 	return (
 		<div
-			className="md-row md-role-row"
+			className="cc-tile md-row md-role-row"
 			onClick={onClick}
 			role="button"
 			tabIndex={0}
@@ -96,9 +96,9 @@ export function RoleRow({ role, storage, onClick, onClearRole, onDeleteRole, onS
 				}
 			}}
 		>
-			<div className="md-row-main">
+			<div className="cc-h md-row-main">
 				<span className="md-row-name">{role.name}</span>
-				<span className="md-row-id">{role.id}</span>
+				{role.id !== role.name && <span className="md-row-id">{role.id}</span>}
 
 				{role.tag && !editingTag && (
 					<button
@@ -144,19 +144,20 @@ export function RoleRow({ role, storage, onClick, onClearRole, onDeleteRole, onS
 						placeholder="tag..."
 					/>
 				)}
+				<ChevronRight size={15} className="cc-go" aria-hidden="true" />
 			</div>
 
 			<div className="md-row-detail">
 				{model ? (
 					<>
-						<span className="md-row-model">
+						<span className="cc-nm md-row-model">
 							{model.name}
 							{model.thinkingLevel ? ` (${model.thinkingLevel})` : ""}
 						</span>
 						{isAuto ? <span className="md-badge md-badge--auto">auto</span> : null}
 					</>
 				) : (
-					<span className="md-row-model md-row-unset">unset</span>
+					<span className="cc-nm md-row-model md-row-unset">unset</span>
 				)}
 
 				{/* Provenance badge: runtime -> session only; overlay/project/global; default is hidden */}

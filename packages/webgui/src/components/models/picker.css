@@ -10,6 +10,82 @@
 	flex-shrink: 0;
 }
 
+.mps-search {
+	flex: 1 1 auto;
+	min-width: 0;
+	padding: 8px 10px;
+	border: 1px solid var(--border);
+	border-radius: 6px;
+	background: var(--bg);
+	color: var(--fg);
+	/* iOS Safari zooms into focused inputs below 16px and never zooms back. */
+	font-size: calc(16px * var(--font-scale));
+	outline: none;
+}
+
+.mps-search:focus {
+	border-color: var(--accent);
+}
+
+.mps-list {
+	overflow-y: auto;
+	-webkit-overflow-scrolling: touch;
+	padding: 0 8px;
+	flex: 1;
+	min-height: 0;
+}
+
+.mps-row {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-height: 44px;
+	padding: 8px 10px;
+	border: none;
+	background: none;
+	text-align: left;
+	width: 100%;
+	font: inherit;
+	color: inherit;
+	border-radius: 6px;
+	cursor: pointer;
+}
+
+.mps-row-name {
+	flex: 0 1 auto;
+	min-width: 0;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.mps-row:active {
+	background: var(--bg-inset);
+}
+
+@media (pointer: fine) {
+	.mps-row:hover {
+		background: var(--bg-inset);
+	}
+}
+
+.mps-row--selected {
+	background: var(--accent-muted);
+	font-weight: 600;
+}
+
+.mps-check {
+	color: var(--accent);
+	font-size: calc(16px * var(--font-scale));
+}
+
+.mps-empty {
+	padding: 20px;
+	text-align: center;
+	color: var(--fg-faint);
+	font-size: calc(14px * var(--font-scale));
+}
+
 .mps-header {
 	display: flex;
 	align-items: center;
@@ -21,8 +97,8 @@
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
-	width: 32px;
-	height: 32px;
+	width: 44px;
+	height: 44px;
 	border: none;
 	background: transparent;
 	color: var(--fg-muted);
@@ -90,47 +166,83 @@
 	font-size: calc(16px * var(--font-scale)) !important; /* Touch-safe: prevents auto-zoom on iOS */
 }
 
+/* Settings stay pinned above the scrolling list (the view is a flex column, only .mps-list scrolls). */
+.mps-settings {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	padding: 4px 12px 0;
+	border-bottom: 1px solid var(--border);
+}
+
+.mps-settings > .mps-header {
+	padding: 8px 0;
+}
+
+.mps-settings > .mps-kinds {
+	padding: 0 0 8px;
+}
+
+/* cc-seg buttons are 34px; picker taps need 44px. */
+.mps-seg button {
+	height: auto;
+	min-height: 44px;
+	padding: 0 4px;
+}
+
+.mps-seg--grid {
+	display: grid;
+	grid-template-columns: repeat(4, 1fr);
+	gap: 2px;
+}
+
+.mps-scope-container {
+	display: flex;
+	flex-direction: column;
+}
+
 .mps-group-header {
 	display: flex;
 	align-items: center;
 	justify-content: space-between;
-	padding: 8px 8px 4px;
+	min-height: 32px;
 }
 
-.mps-group-header .mps-group-label {
-	padding: 0;
+.mps-group-header .cc-lbl {
+	padding-top: 4px;
 }
 
 .mps-provider-refresh-btn {
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
-	width: 24px;
-	height: 24px;
+	width: 44px;
+	height: 44px;
 	border: none;
 	background: transparent;
 	color: var(--fg-faint);
-	border-radius: 4px;
+	border-radius: 10px;
 	cursor: pointer;
 	padding: 0;
 }
 
-.mps-provider-refresh-btn:hover:not(:disabled) {
-	color: var(--fg);
-	background: var(--bg-inset);
+.mps-provider-refresh-btn:disabled {
+	opacity: 0.5;
+	cursor: default;
 }
 
 .mps-row {
 	display: flex;
 	align-items: center;
 	gap: 8px;
-	padding: 8px 10px;
+	padding: 0 12px;
 	width: 100%;
 	min-height: 44px;
 	text-align: left;
 	border: none;
 	background: transparent;
-	border-radius: 6px;
+	border-radius: 12px;
+	font: inherit;
 	color: inherit;
 	cursor: pointer;
 }
@@ -145,22 +257,14 @@
 
 .mps-row--dimmed {
 	opacity: 0.45;
-	cursor: not-allowed;
 }
 
 .mps-row-main {
 	display: flex;
-	flex-direction: column;
-	min-width: 0;
-	flex: 1 1 auto;
-	gap: 2px;
-}
-
-.mps-row-title-line {
-	display: flex;
 	align-items: center;
 	gap: 6px;
 	min-width: 0;
+	flex: 1 1 auto;
 }
 
 .mps-row-name {
@@ -168,127 +272,49 @@
 	white-space: nowrap;
 	overflow: hidden;
 	text-overflow: ellipsis;
-}
-
-.mps-row-id {
-	font-size: calc(11px * var(--font-scale));
-	font-family: var(--font-mono, monospace);
-	color: var(--fg-faint);
-	white-space: nowrap;
-	overflow: hidden;
-	text-overflow: ellipsis;
+	min-width: 0;
 }
 
 .mps-tag {
-	display: inline-flex;
-	align-items: center;
+	flex-shrink: 0;
 	padding: 1px 6px;
 	border-radius: 4px;
 	font-size: calc(10px * var(--font-scale));
 	font-weight: 600;
 	background: var(--bg-inset);
 	color: var(--fg-muted);
-	border: 1px solid var(--border);
 	text-transform: uppercase;
 }
 
-.mps-role-chips {
-	display: flex;
-	flex-wrap: wrap;
-	gap: 4px;
-	margin-top: 2px;
-}
-
-.mps-role-chip {
+.mps-lock-icon {
+	flex-shrink: 0;
+	color: var(--fg-faint);
 	display: inline-flex;
-	align-items: center;
-	gap: 4px;
-	padding: 1px 5px;
-	border-radius: 4px;
-	font-size: calc(10px * var(--font-scale));
-	font-family: var(--font-mono, monospace);
-	background: var(--bg-inset);
-	color: var(--fg-muted);
-	border: 1px solid var(--border);
 }
 
-.mps-role-chip-dot {
-	width: 6px;
-	height: 6px;
-	border-radius: 50%;
-	display: inline-block;
-}
-
-.mps-role-chip-dot--filled {
-	background: var(--accent);
-}
-
-.mps-role-chip-dot--hollow {
-	border: 1.5px solid var(--fg-muted);
-	background: transparent;
-}
-
-.mps-perf-col {
-	display: flex;
-	flex-direction: column;
-	align-items: flex-end;
+.mps-perf {
+	flex-shrink: 0;
 	font-size: calc(11px * var(--font-scale));
 	font-family: var(--font-mono, monospace);
 	color: var(--fg-faint);
 	white-space: nowrap;
-	margin-left: auto;
 }
 
-.mps-perf-tps {
-	color: var(--fg-muted);
-	font-weight: 500;
-}
-
-.mps-perf-ttft {
-	font-size: calc(10px * var(--font-scale));
-}
-
-.mps-lock-icon {
-	color: var(--fg-faint);
+.mps-check {
+	flex-shrink: 0;
 	display: inline-flex;
-	align-items: center;
-	margin-left: 4px;
+	color: var(--accent);
 }
 
-.mps-scope-container {
-	display: flex;
-	flex-direction: column;
-	gap: 6px;
-	margin: 8px 16px;
-}
-
-.mps-segmented {
-	display: flex;
-	gap: 0;
-	border: 1px solid var(--border);
-	border-radius: 6px;
-	overflow: hidden;
-}
-
-.mps-segmented-btn {
-	flex: 1;
-	padding: 8px 4px;
+.mps-clear {
+	display: block;
+	margin: 8px auto 12px;
+	min-height: 44px;
+	padding: 0 16px;
 	border: none;
 	background: none;
 	font: inherit;
 	font-size: calc(13px * var(--font-scale));
-	color: var(--fg-muted);
+	color: var(--err);
 	cursor: pointer;
-	text-align: center;
-	min-height: 36px;
-}
-
-.mps-segmented-btn + .mps-segmented-btn {
-	border-left: 1px solid var(--border);
-}
-
-.mps-segmented-btn--active {
-	background: var(--accent);
-	color: var(--accent-fg);
-	font-weight: 600;
 }

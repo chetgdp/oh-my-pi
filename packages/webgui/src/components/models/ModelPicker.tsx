@@ -1,12 +1,12 @@
 import { useState, useRef, useEffect, useCallback, useMemo } from "react";
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
 import { ThinkingLevel } from "@oh-my-pi/pi-agent-core/thinking";
 import type {
 	RpcBrowserModel,
 	RpcModelBrowserResult,
 	RpcModelPerf,
 } from "@oh-my-pi/pi-coding-agent/modes/rpc/rpc-types";
-import { RotateCw, Lock } from "lucide-react";
+import { RotateCw, Lock, Check } from "lucide-react";
 import { browserDocument } from "../../lib/dom";
 import type { ModelPickerProps, PickerSelection, RoleStorage } from "./contract";
 import type { ConfiguredThinkingLevel } from "../../lib/session-actions";
@@ -181,9 +181,9 @@ export function ModelPicker({
 }: ModelPickerProps): ReactNode {
 	const [selectedKind, setSelectedKind] = useState("all");
 	const [search, setSearch] = useState("");
-	const [selectedModel, setSelectedModel] = useState<RpcBrowserModel | null>(null);
+	// No local selection: tapping a row applies immediately, so the check mark tracks the current model.
 	const [highlightedIndex, setHighlightedIndex] = useState<number>(-1);
-	const [thinkingLevel, setThinkingLevel] = useState<ConfiguredThinkingLevel | undefined>(current?.thinkingLevel);
+	const [thinkingLevel, setThinkingLevel] = useState<ConfiguredThinkingLevel>(current?.thinkingLevel ?? "auto");
 	const [persist, setPersist] = useState(false);
 	const [storage, setStorage] = useState<RoleStorage>(mode.kind === "role" ? mode.storage : "project");
 
@@ -221,12 +221,10 @@ export function ModelPicker({
 		return list;
 	}, [recent, groups]);
 
-	// Currently chosen model (either explicitly clicked or matching current prop)
 	const chosen = useMemo(() => {
-		if (selectedModel) return selectedModel;
 		if (!current || !browser?.models) return null;
 		return browser.models.find(m => m.provider === current.provider && m.id === current.id) ?? null;
-	}, [selectedModel, current, browser?.models]);
+	}, [current, browser?.models]);
 
 	// Keep highlighted row scrolled into view
 	useEffect(() => {
@@ -330,313 +328,175 @@ export function ModelPicker({
 		clearLabel = "Clear override";
 	}
 
+	const activateRow = (m: RpcBrowserModel): void => {
+		if (m.locked) onLogin?.(m.provider);
+		else handleConfirm(m);
+	};
+
+	const renderRow = (row: RenderedRow, index: number): ReactNode => {
+		const isHighlighted = index === highlightedIndex;
+		const isSelected = chosen !== null && chosen.provider === row.model.provider && chosen.id === row.model.id;
+		return (
+			<PickerRow
+				key={row.key}
+				model={row.model}
+				selected={isSelected}
+				highlighted={isHighlighted}
+				disabled={!onLogin && row.model.locked}
+				rowRef={isHighlighted ? highlightedRowRef : undefined}
+				onActivate={activateRow}
+			/>
+		);
+	};
+
+	const recentRows = renderedRows.filter(r => r.isRecent);
+	let rowIndex = recentRows.length;
+	const showStorage = mode.kind === "role" && mode.storage === "project" && persist;
+
 	return (
 		<div className="mps-view">
-			<div className="mps-header">
-				{/* Search input (16px to prevent iOS auto-zoom) */}
-				<input
-					ref={searchInputRef}
-					type="text"
-					className="mps-search"
-					placeholder="Search models..."
-					value={search}
-					onChange={e => setSearch((e.target as HTMLInputElement).value)}
-					// On touch the keyboard would cover the model list; search stays one tap away.
-					autoFocus={finePointer()}
-				/>
-				<button
-					type="button"
-					className="mps-icon-btn"
-					aria-label="Refresh models"
-					disabled={isGlobalRefreshing}
-					onClick={() => onRefresh()}
-				>
-					<RotateCw size={16} className={isGlobalRefreshing ? "mps-icon-spin" : undefined} />
-				</button>
-			</div>
-
-			{/* Kind tabs */}
-			{showKindTabs && (
-				<div className="mps-kinds">
-					<button
-						type="button"
-						className={"mps-kind-tab" + (selectedKind === "all" ? " mps-kind-tab--active" : "")}
-						onClick={() => setSelectedKind("all")}
-					>
-						all
-					</button>
-					{kinds.map(k => (
-						<button
-							key={k}
-							type="button"
-							className={"mps-kind-tab" + (selectedKind === k ? " mps-kind-tab--active" : "")}
-							onClick={() => setSelectedKind(k)}
-						>
-							{k}
-						</button>
-					))}
-				</div>
-			)}
-
-			{/* List */}
-			<div className="mps-list">
-				{renderedRows.length === 0 && <div className="mps-empty">No models found</div>}
-
-				{/* Recent Group */}
-				{recent.length > 0 && (
-					<div className="mps-group" data-group="recent">
-						<div className="mps-group-header">
-							<span className="mps-group-label">Recent</span>
-						</div>
-						{recent.map(m => {
-							const globalIndex = renderedRows.findIndex(r => r.key === `recent-${m.selector}`);
-							const isHighlighted = globalIndex === highlightedIndex;
-							const isSelected = chosen !== null && chosen.provider === m.provider && chosen.id === m.id;
-							const perfData = formatPerf(m.perf);
-
-							return (
-								<button
-									key={`recent-${m.selector}`}
-									ref={isHighlighted ? highlightedRowRef : undefined}
-									type="button"
-									disabled={!onLogin && m.locked}
-									className={
-										"mps-row" +
-										(isSelected ? " mps-row--selected" : "") +
-										(isHighlighted ? " mps-row--highlighted" : "") +
-										(m.locked ? " mps-row--dimmed" : "")
-									}
-									onClick={() => {
-										if (m.locked) {
-											onLogin?.(m.provider);
-										} else {
-											setSelectedModel(m);
-										}
-									}}
-								>
-									<div className="mps-row-main">
-										<div className="mps-row-title-line">
-											<span className="mps-row-name">{m.name}</span>
-											{m.tag && <span className="mps-tag">{m.tag}</span>}
-											{m.locked && (
-												<span className="mps-lock-icon" aria-label="locked">
-													<Lock size={12} />
-												</span>
-											)}
-										</div>
-										<span className="mps-row-id">{m.id}</span>
-										{m.roles && m.roles.length > 0 && (
-											<div className="mps-role-chips">
-												{m.roles.map(r => (
-													<span
-														key={r.role}
-														className={
-															"mps-role-chip" +
-															(r.auto ? " mps-role-chip--auto" : " mps-role-chip--configured")
-														}
-													>
-														<span
-															className={
-																"mps-role-chip-dot " +
-																(r.auto ? "mps-role-chip-dot--hollow" : "mps-role-chip-dot--filled")
-															}
-														/>
-														{r.role}
-													</span>
-												))}
-											</div>
-										)}
-									</div>
-
-									{perfData && (
-										<div className="mps-perf-col">
-											<span className="mps-perf-tps">{perfData.tps}</span>
-											{perfData.ttft && <span className="mps-perf-ttft">{perfData.ttft}</span>}
-										</div>
-									)}
-
-									{isSelected && (
-										<span className="mps-check" aria-label="selected">
-											✓
-										</span>
-									)}
-								</button>
-							);
-						})}
-					</div>
-				)}
-
-				{/* Provider Groups */}
-				{groups.map(g => {
-					const provStatus = providerMap.get(g.provider);
-					const isDiscoverable = provStatus?.discoverable === true;
-					const isProvRefreshing = refreshing === g.provider || refreshing === "all";
-
-					return (
-						<div key={g.provider} className="mps-group" data-provider={g.provider}>
-							<div className="mps-group-header">
-								<span className="mps-group-label">{g.provider}</span>
-								{isDiscoverable && (
-									<button
-										type="button"
-										className="mps-provider-refresh-btn"
-										aria-label={`Refresh ${g.provider}`}
-										disabled={isProvRefreshing}
-										onClick={e => {
-											e.stopPropagation();
-											onRefresh(g.provider);
-										}}
-									>
-										<RotateCw size={12} className={isProvRefreshing ? "mps-icon-spin" : undefined} />
-									</button>
-								)}
-							</div>
-
-							{g.models.map(m => {
-								const globalIndex = renderedRows.findIndex(r => r.key === `${g.provider}-${m.selector}`);
-								const isHighlighted = globalIndex === highlightedIndex;
-								const isSelected = chosen !== null && chosen.provider === m.provider && chosen.id === m.id;
-								const perfData = formatPerf(m.perf);
-
-								return (
-									<button
-										key={`${g.provider}-${m.selector}`}
-										ref={isHighlighted ? highlightedRowRef : undefined}
-										type="button"
-										disabled={!onLogin && m.locked}
-										className={
-											"mps-row" +
-											(isSelected ? " mps-row--selected" : "") +
-											(isHighlighted ? " mps-row--highlighted" : "") +
-											(m.locked ? " mps-row--dimmed" : "")
-										}
-										onClick={() => {
-											if (m.locked) {
-												onLogin?.(m.provider);
-											} else {
-												setSelectedModel(m);
-											}
-										}}
-									>
-										<div className="mps-row-main">
-											<div className="mps-row-title-line">
-												<span className="mps-row-name">{m.name}</span>
-												{m.tag && <span className="mps-tag">{m.tag}</span>}
-												{m.locked && (
-													<span className="mps-lock-icon" aria-label="locked">
-														<Lock size={12} />
-													</span>
-												)}
-											</div>
-											<span className="mps-row-id">{m.id}</span>
-											{m.roles && m.roles.length > 0 && (
-												<div className="mps-role-chips">
-													{m.roles.map(r => (
-														<span
-															key={r.role}
-															className={
-																"mps-role-chip" +
-																(r.auto ? " mps-role-chip--auto" : " mps-role-chip--configured")
-															}
-														>
-															<span
-																className={
-																	"mps-role-chip-dot " +
-																	(r.auto ? "mps-role-chip-dot--hollow" : "mps-role-chip-dot--filled")
-																}
-															/>
-															{r.role}
-														</span>
-													))}
-												</div>
-											)}
-										</div>
-
-										{perfData && (
-											<div className="mps-perf-col">
-												<span className="mps-perf-tps">{perfData.tps}</span>
-												{perfData.ttft && <span className="mps-perf-ttft">{perfData.ttft}</span>}
-											</div>
-										)}
-
-										{isSelected && (
-											<span className="mps-check" aria-label="selected">
-												✓
-											</span>
-										)}
-									</button>
-								);
-							})}
-						</div>
-					);
-				})}
-			</div>
-
-			{/* Thinking level row (shown for all modes) */}
-			<div className="mps-thinking">
-				<span className="mps-thinking-label">Thinking</span>
-				<div className="mps-thinking-levels">
+			<div className="mps-settings">
+				<div className="cc-lbl">Thinking</div>
+				<div className="cc-seg mps-seg mps-seg--grid" role="group" aria-label="Thinking level">
 					{LEVELS.map(level => (
 						<button
 							key={level}
 							type="button"
-							className={"mps-level" + (thinkingLevel === level ? " mps-level--active" : "")}
+							className={thinkingLevel === level ? "cc-on" : undefined}
+							aria-pressed={thinkingLevel === level}
 							onClick={() => setThinkingLevel(level)}
 						>
 							{level}
 						</button>
 					))}
 				</div>
-			</div>
 
-			{/* Scope row: mode `active` and `role`: segmented "This session" / "Persist" */}
-			{(mode.kind === "active" || mode.kind === "role") && (
-				<div className="mps-scope-container">
-					<div className="mps-segmented">
-						<button
-							type="button"
-							className={"mps-segmented-btn" + (!persist ? " mps-segmented-btn--active" : "")}
-							onClick={() => setPersist(false)}
-						>
-							This session
-						</button>
-						<button
-							type="button"
-							className={"mps-segmented-btn" + (persist ? " mps-segmented-btn--active" : "")}
-							onClick={() => setPersist(true)}
-						>
-							Persist
-						</button>
-					</div>
-
-					{/* When mode.kind === "role" && mode.storage === "project" and persist is on, a second segmented "Project" / "Global" */}
-					{mode.kind === "role" && mode.storage === "project" && persist && (
-						<div className="mps-segmented mps-storage-segmented">
+				{(mode.kind === "active" || mode.kind === "role") && (
+					<div className="mps-scope-container">
+						<div className="cc-lbl">Scope</div>
+						<div className="cc-seg mps-seg" role="group" aria-label="Scope">
 							<button
 								type="button"
-								className={"mps-segmented-btn" + (storage === "project" ? " mps-segmented-btn--active" : "")}
-								onClick={() => setStorage("project")}
+								className={!persist ? "cc-on" : undefined}
+								aria-pressed={!persist}
+								onClick={() => setPersist(false)}
 							>
-								Project
+								This session
 							</button>
 							<button
 								type="button"
-								className={"mps-segmented-btn" + (storage === "global" ? " mps-segmented-btn--active" : "")}
-								onClick={() => setStorage("global")}
+								className={persist ? "cc-on" : undefined}
+								aria-pressed={persist}
+								onClick={() => setPersist(true)}
 							>
-								Global
+								Persist
 							</button>
 						</div>
-					)}
-				</div>
-			)}
+						{showStorage && (
+							<div className="cc-seg mps-seg mps-storage-segmented" role="group" aria-label="Storage">
+								<button
+									type="button"
+									className={storage === "project" ? "cc-on" : undefined}
+									aria-pressed={storage === "project"}
+									onClick={() => setStorage("project")}
+								>
+									Project
+								</button>
+								<button
+									type="button"
+									className={storage === "global" ? "cc-on" : undefined}
+									aria-pressed={storage === "global"}
+									onClick={() => setStorage("global")}
+								>
+									Global
+								</button>
+							</div>
+						)}
+					</div>
+				)}
 
-			{/* Actions */}
-			<div className="mps-actions">
+				<div className="mps-header">
+					{/* 16px font prevents iOS auto-zoom */}
+					<input
+						ref={searchInputRef}
+						type="text"
+						className="mps-search"
+						placeholder="Search models..."
+						value={search}
+						onChange={e => setSearch((e.target as HTMLInputElement).value)}
+						// On touch the keyboard would cover the model list; search stays one tap away.
+						autoFocus={finePointer()}
+					/>
+					<button
+						type="button"
+						className="mps-icon-btn"
+						aria-label="Refresh models"
+						disabled={isGlobalRefreshing}
+						onClick={() => onRefresh()}
+					>
+						<RotateCw size={16} className={isGlobalRefreshing ? "mps-icon-spin" : undefined} />
+					</button>
+				</div>
+
+				{showKindTabs && (
+					<div className="mps-kinds">
+						{["all", ...kinds].map(k => (
+							<button
+								key={k}
+								type="button"
+								className={"mps-kind-tab" + (selectedKind === k ? " mps-kind-tab--active" : "")}
+								onClick={() => setSelectedKind(k)}
+							>
+								{k}
+							</button>
+						))}
+					</div>
+				)}
+			</div>
+
+			<div className="mps-list">
+				{renderedRows.length === 0 && <div className="mps-empty">No models found</div>}
+
+				{recentRows.length > 0 && (
+					<div className="mps-group" data-group="recent">
+						<div className="mps-group-header">
+							<span className="cc-lbl">Recent</span>
+						</div>
+						{recentRows.map((row, i) => renderRow(row, i))}
+					</div>
+				)}
+
+				{groups.map(g => {
+					const isDiscoverable = providerMap.get(g.provider)?.discoverable === true;
+					const isProvRefreshing = refreshing === g.provider || refreshing === "all";
+					const groupRows = renderedRows.slice(rowIndex, rowIndex + g.models.length);
+					const start = rowIndex;
+					rowIndex += g.models.length;
+					return (
+						<div key={g.provider} className="mps-group" data-provider={g.provider}>
+							<div className="mps-group-header">
+								<span className="cc-lbl">{g.provider}</span>
+								{isDiscoverable && (
+									<button
+										type="button"
+										className="mps-provider-refresh-btn"
+										aria-label={`Refresh ${g.provider}`}
+										disabled={isProvRefreshing}
+										onClick={() => onRefresh(g.provider)}
+									>
+										<RotateCw size={14} className={isProvRefreshing ? "mps-icon-spin" : undefined} />
+									</button>
+								)}
+							</div>
+							{groupRows.map((row, i) => renderRow(row, start + i))}
+						</div>
+					);
+				})}
+
 				{clearLabel && onClear && (
 					<button
 						type="button"
-						className="mps-btn mps-btn--clear"
+						className="mps-clear"
 						onClick={() => {
 							onClear();
 							onClose();
@@ -645,15 +505,56 @@ export function ModelPicker({
 						{clearLabel}
 					</button>
 				)}
-				<button
-					type="button"
-					className="mps-btn mps-btn--confirm"
-					disabled={!chosen || chosen.locked}
-					onClick={() => handleConfirm(null)}
-				>
-					Confirm
-				</button>
 			</div>
 		</div>
+	);
+}
+
+interface PickerRowProps {
+	model: RpcBrowserModel;
+	selected: boolean;
+	highlighted: boolean;
+	disabled: boolean;
+	rowRef?: Ref<HTMLButtonElement>;
+	onActivate: (model: RpcBrowserModel) => void;
+}
+
+function PickerRow({ model, selected, highlighted, disabled, rowRef, onActivate }: PickerRowProps): ReactNode {
+	const perf = formatPerf(model.perf);
+	return (
+		<button
+			ref={rowRef}
+			type="button"
+			disabled={disabled}
+			aria-current={selected ? "true" : undefined}
+			className={
+				"mps-row" +
+				(selected ? " mps-row--selected" : "") +
+				(highlighted ? " mps-row--highlighted" : "") +
+				(model.locked ? " mps-row--dimmed" : "")
+			}
+			onClick={() => onActivate(model)}
+		>
+			<span className="mps-row-main">
+				<span className="mps-row-name">{model.name}</span>
+				{model.tag && <span className="mps-tag">{model.tag}</span>}
+				{model.locked && (
+					<span className="mps-lock-icon" aria-label="locked">
+						<Lock size={12} />
+					</span>
+				)}
+			</span>
+			{perf && (
+				<span className="mps-perf">
+					{perf.tps}
+					{perf.ttft && ` · ${perf.ttft}`}
+				</span>
+			)}
+			{selected && (
+				<span className="mps-check" aria-label="selected">
+					<Check size={16} />
+				</span>
+			)}
+		</button>
 	);
 }

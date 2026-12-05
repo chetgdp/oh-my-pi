@@ -11,6 +11,7 @@ import {
 	formatPerf,
 } from "../src/components/models/ModelPicker";
 import type { ModelPickerProps } from "../src/components/models/contract";
+import { ThinkingLevel } from "@oh-my-pi/pi-agent-core/thinking";
 
 const BROWSER_FIXTURE: RpcModelBrowserResult = {
 	mruOrder: ["anthropic/claude-3-7-sonnet", "openai/gpt-4o"],
@@ -154,12 +155,29 @@ describe("ModelPicker component", () => {
 		expect(html).not.toContain("Llama 3");
 	});
 
-	test("role chip markup differs between auto and configured (distinct class names)", () => {
+	test("tap-to-apply: no Confirm button, settings render above the list", () => {
 		const html = renderToStaticMarkup(<ModelPicker {...baseProps} />);
-		expect(html).toContain("mps-role-chip--configured");
-		expect(html).toContain("mps-role-chip--auto");
-		expect(html).toContain("mps-role-chip-dot--filled");
-		expect(html).toContain("mps-role-chip-dot--hollow");
+		expect(html).not.toContain("Confirm");
+		expect(html).not.toContain("mps-role-chip");
+		expect(html).not.toContain("mps-row-id");
+		const settingsIdx = html.indexOf("mps-settings");
+		const listIdx = html.indexOf("mps-list");
+		expect(settingsIdx).toBeGreaterThan(-1);
+		expect(settingsIdx).toBeLessThan(listIdx);
+		expect(html.indexOf('aria-label="Thinking level"')).toBeLessThan(html.indexOf("mps-search"));
+	});
+
+	test("thinking defaults to the current level, else auto", () => {
+		const autoHtml = renderToStaticMarkup(<ModelPicker {...baseProps} />);
+		expect(autoHtml).toContain('class="cc-on" aria-pressed="true">auto<');
+		const highHtml = renderToStaticMarkup(
+			<ModelPicker
+				{...baseProps}
+				current={{ provider: "openai", id: "gpt-4o", thinkingLevel: ThinkingLevel.High }}
+			/>,
+		);
+		expect(highHtml).toContain('class="cc-on" aria-pressed="true">high<');
+		expect(highHtml).toContain('aria-label="selected"');
 	});
 
 	test("locked row has the disabled marker and dimmed class", () => {

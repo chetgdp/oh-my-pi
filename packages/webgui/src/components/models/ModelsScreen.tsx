@@ -42,87 +42,31 @@ export function ModelsScreen({
 		}
 	};
 
+	const sections: Array<{ key: string; title: string; body: ReactNode }> = [
+		{ key: "active", title: "Active", body: <ActiveSection {...active} /> },
+		{ key: "roles", title: "Roles", body: <RolesSection {...roles} /> },
+		{ key: "agents", title: "Agents", body: <AgentsSection {...agents} /> },
+		{ key: "providers", title: "Providers", body: <ProvidersSection {...providers} /> },
+	];
+
 	return (
 		<div className="md-screen">
-			{/* 1. Active Section */}
-			<section className="md-section-collapsible">
-				<button
-					type="button"
-					className="md-section-header"
-					onClick={() => handleToggle("active")}
-					aria-expanded={!collapsed.active}
-				>
-					<span className="md-section-title">Active</span>
-					<span className="md-section-chevron">
-						{collapsed.active ? <ChevronRight size={16} /> : <ChevronDown size={16} />}
-					</span>
-				</button>
-				{!collapsed.active && (
-					<div className="md-section-body">
-						<ActiveSection {...active} />
-					</div>
-				)}
-			</section>
-
-			{/* 2. Roles Section */}
-			<section className="md-section-collapsible">
-				<button
-					type="button"
-					className="md-section-header"
-					onClick={() => handleToggle("roles")}
-					aria-expanded={!collapsed.roles}
-				>
-					<span className="md-section-title">Roles</span>
-					<span className="md-section-chevron">
-						{collapsed.roles ? <ChevronRight size={16} /> : <ChevronDown size={16} />}
-					</span>
-				</button>
-				{!collapsed.roles && (
-					<div className="md-section-body">
-						<RolesSection {...roles} />
-					</div>
-				)}
-			</section>
-
-			{/* 3. Agents Section */}
-			<section className="md-section-collapsible">
-				<button
-					type="button"
-					className="md-section-header"
-					onClick={() => handleToggle("agents")}
-					aria-expanded={!collapsed.agents}
-				>
-					<span className="md-section-title">Agents</span>
-					<span className="md-section-chevron">
-						{collapsed.agents ? <ChevronRight size={16} /> : <ChevronDown size={16} />}
-					</span>
-				</button>
-				{!collapsed.agents && (
-					<div className="md-section-body">
-						<AgentsSection {...agents} />
-					</div>
-				)}
-			</section>
-
-			{/* 4. Providers Section */}
-			<section className="md-section-collapsible">
-				<button
-					type="button"
-					className="md-section-header"
-					onClick={() => handleToggle("providers")}
-					aria-expanded={!collapsed.providers}
-				>
-					<span className="md-section-title">Providers</span>
-					<span className="md-section-chevron">
-						{collapsed.providers ? <ChevronRight size={16} /> : <ChevronDown size={16} />}
-					</span>
-				</button>
-				{!collapsed.providers && (
-					<div className="md-section-body">
-						<ProvidersSection {...providers} />
-					</div>
-				)}
-			</section>
+			{sections.map(section => (
+				<section key={section.key} className="md-section-collapsible" data-section={section.key}>
+					<button
+						type="button"
+						className="cc-lbl md-section-header"
+						onClick={() => handleToggle(section.key)}
+						aria-expanded={!collapsed[section.key]}
+					>
+						<span className="md-section-title">{section.title}</span>
+						<span className="md-section-chevron">
+							{collapsed[section.key] ? <ChevronRight size={15} /> : <ChevronDown size={15} />}
+						</span>
+					</button>
+					{!collapsed[section.key] && <div className="md-section-body">{section.body}</div>}
+				</section>
+			))}
 		</div>
 	);
 }

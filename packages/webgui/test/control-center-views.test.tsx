@@ -217,12 +217,11 @@ describe("ControlCenter view stack", () => {
 		expect(m.log.closes).toBe(0);
 	});
 
-	it("role pick opens the picker; confirming a model sets the role and returns to Models", async () => {
+	it("role pick opens the picker; tapping a model sets the role and returns to Models", async () => {
 		const m = mount();
 		m.click(m.q(".cc-h-btn"));
 		m.click(m.byText('[role="button"]', "smol"));
 		m.click(m.byText(".mps-row", "Claude Haiku"));
-		m.click(m.q(".mps-btn--confirm"));
 		await flush();
 
 		expect(m.log.commands).toHaveLength(1);

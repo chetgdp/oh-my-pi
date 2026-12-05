@@ -1,170 +1,187 @@
-/* Roles Section and Row styles */
+/* Roles section: each role is a cc-tile that opens the picker. */
 
 .md-roles-section {
-	display: flex;
-	flex-direction: column;
-	gap: 16px;
+	gap: 8px;
+}
+
+.md-row {
+	gap: 4px;
+	min-height: 44px;
 }
 
 .md-role-row {
 	cursor: pointer;
 	user-select: none;
+	-webkit-tap-highlight-color: transparent;
 }
 
-/* Badges */
-.md-badge--auto {
+.md-role-row:active {
 	background: var(--bg-inset);
-	color: var(--fg-muted);
-	font-weight: 500;
 }
 
-.md-badge--runtime {
-	background: var(--bg-inset);
-	color: var(--fg-muted);
+.md-role-row:focus-visible {
+	outline: 2px solid var(--accent);
+	outline-offset: -2px;
 }
 
+.md-row-main {
+	min-width: 0;
+	min-height: 24px;
+}
+
+.md-row-name {
+	color: var(--fg-faint);
+	white-space: nowrap;
+}
+
+.md-row-id {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	font-family: var(--font-mono);
+	font-weight: 400;
+}
+
+.md-row-detail {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px;
+	min-width: 0;
+}
+
+.md-row-model {
+	flex: 1 1 auto;
+	min-width: 0;
+}
+
+.md-row-unset {
+	color: var(--fg-faint);
+	font-weight: 400;
+	font-style: italic;
+}
+
+.md-row-warn {
+	font-size: calc(12px * var(--font-scale));
+	color: var(--warn);
+}
+
+.md-badge--auto,
+.md-badge--runtime,
 .md-badge--overlay {
 	background: var(--bg-inset);
 	color: var(--fg-muted);
 }
 
+/* Scope control is a real button, so it gets a 32px hit area inside the 44px tile. */
 .md-badge--scope-control {
-	cursor: pointer;
-	transition: background-color 0.15s ease, color 0.15s ease;
+	min-height: 32px;
+	padding: 0 10px;
 	border: 1px dashed currentColor;
-}
-
-@media (pointer: fine) {
-	.md-badge--scope-control:hover {
-		filter: brightness(1.15);
-	}
-}
-
-/* Tag chip & input */
-.md-tag-chip {
-	font-size: calc(11px * var(--font-scale));
-	padding: 1px 6px;
-	border-radius: 9999px;
-	background: var(--bg-inset);
-	color: var(--fg-muted);
-	border: 1px solid var(--border);
+	border-radius: 10px;
 	cursor: pointer;
-	line-height: 1.4;
+}
+
+.md-tag-chip {
 	display: inline-flex;
 	align-items: center;
+	flex: none;
+	min-height: 28px;
+	padding: 0 8px;
+	border: 1px solid var(--border);
+	border-radius: 9999px;
+	background: var(--bg-inset);
+	font: inherit;
+	font-size: calc(11px * var(--font-scale));
+	font-weight: 600;
+	color: var(--fg-muted);
+	cursor: pointer;
 }
 
 .md-tag-chip--add {
 	border-style: dashed;
-	opacity: 0.6;
-}
-
-@media (pointer: fine) {
-	.md-tag-chip:hover {
-		opacity: 1;
-		color: var(--fg);
-	}
+	color: var(--fg-faint);
 }
 
 .md-tag-input {
-	font-size: calc(16px * var(--font-scale)); /* 16px to prevent iOS auto-zoom */
-	padding: 2px 8px;
-	border-radius: 4px;
-	border: 1px solid var(--border);
-	background: var(--bg-inset);
+	width: 96px;
+	min-height: 28px;
+	padding: 0 8px;
+	border: 1px solid var(--accent);
+	border-radius: 9999px;
+	background: var(--bg);
+	font: inherit;
+	font-size: calc(13px * var(--font-scale));
+	font-weight: 400;
 	color: var(--fg);
 	outline: none;
-	width: 120px;
 }
 
-/* Custom Role Delete button (44px min touch target) */
 .md-role-delete-btn {
-	min-width: 44px;
-	min-height: 44px;
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
-	background: transparent;
+	min-width: 44px;
+	min-height: 44px;
+	margin: -6px -6px -6px auto;
+	padding: 0 8px;
 	border: none;
-	color: var(--fg-faint);
-	border-radius: 6px;
-	cursor: pointer;
-	padding: 8px;
+	border-radius: 10px;
+	background: none;
+	font: inherit;
 	font-size: calc(12px * var(--font-scale));
-	transition: background 0.15s, color 0.15s;
-}
-
-@media (pointer: fine) {
-	.md-role-delete-btn:hover {
-		color: var(--err);
-		background: color-mix(in oklch, var(--err) 10%, transparent);
-	}
-}
-@media (min-width: 720px) and (pointer: fine) {
-	.md-role-delete-btn:not(.md-role-delete-btn--armed) {
-		min-width: 28px;
-		min-height: 28px;
-		padding: 4px;
-	}
+	color: var(--fg-faint);
+	cursor: pointer;
 }
 
 .md-role-delete-btn--armed {
-	background: color-mix(in oklch, var(--err) 15%, transparent);
-	color: var(--err);
-	font-weight: 500;
-	padding: 4px 10px;
-	border: 1px solid var(--err);
+	background: var(--err);
+	color: var(--bg);
+	font-weight: 700;
 }
 
-/* New role inline creation */
 .md-roles-footer {
-	margin-top: 8px;
+	display: flex;
+	flex-direction: column;
 }
 
 .md-new-role-btn {
-	min-height: 44px;
-	display: inline-flex;
+	flex-direction: row;
 	align-items: center;
-	gap: 6px;
-	background: transparent;
-	border: 1px dashed var(--border);
-	border-radius: 6px;
-	padding: 0 16px;
-	color: var(--fg-muted);
-	font-size: calc(14px * var(--font-scale));
-	cursor: pointer;
-	width: 100%;
 	justify-content: center;
-}
-
-@media (pointer: fine) {
-	.md-new-role-btn:hover {
-		border-color: var(--border-strong);
-		color: var(--fg);
-	}
+	gap: 6px;
+	min-height: 44px;
+	border-style: dashed;
+	background: none;
+	font-size: calc(14px * var(--font-scale));
+	font-weight: 700;
+	color: var(--fg-muted);
+	cursor: pointer;
 }
 
 .md-new-role-form {
-	display: flex;
-	flex-direction: column;
 	gap: 6px;
 }
 
 .md-new-role-input-row {
 	display: flex;
-	align-items: center;
-	gap: 8px;
+	flex-wrap: wrap;
+	gap: 6px;
 }
 
 .md-new-role-input {
-	font-size: calc(16px * var(--font-scale)); /* 16px required */
+	flex: 1 1 160px;
+	min-width: 0;
 	min-height: 44px;
 	padding: 0 12px;
-	border-radius: 6px;
-	border: 1px solid var(--border);
-	background: var(--bg-inset);
+	border: 1px solid var(--border-strong);
+	border-radius: 10px;
+	background: var(--bg);
+	/* 16px stops iOS Safari from zooming on focus. */
+	font: inherit;
+	font-size: max(16px, calc(14px * var(--font-scale)));
 	color: var(--fg);
-	flex: 1;
 	outline: none;
 }
 
@@ -176,140 +193,127 @@
 	border-color: var(--err);
 }
 
-.md-new-role-submit {
+.md-new-role-submit,
+.md-new-role-cancel {
 	min-height: 44px;
-	padding: 0 16px;
-	border-radius: 6px;
-	border: none;
-	background: var(--accent);
-	color: var(--accent-fg);
-	font-weight: 500;
+	padding: 0 14px;
+	border-radius: 10px;
+	font: inherit;
+	font-size: calc(13px * var(--font-scale));
+	font-weight: 700;
 	cursor: pointer;
 }
 
+.md-new-role-submit {
+	border: 1px solid var(--accent);
+	background: var(--accent);
+	color: var(--accent-fg);
+}
+
 .md-new-role-cancel {
-	min-height: 44px;
-	padding: 0 12px;
-	border-radius: 6px;
-	border: 1px solid var(--border);
-	background: transparent;
-	color: var(--fg-muted);
-	cursor: pointer;
+	border: 1px solid var(--border-strong);
+	background: none;
+	color: var(--fg);
 }
 
 .md-new-role-error {
 	font-size: calc(12px * var(--font-scale));
 	color: var(--err);
-	padding-left: 2px;
 }
 
-/* Quick-switch cycle order editor */
+/* Quick-switch cycle editor */
+
 .md-cycle-editor {
-	margin-top: 16px;
-	border-top: 1px solid var(--border);
-	padding-top: 12px;
+	gap: 0;
 }
 
 .md-cycle-toggle {
-	display: flex;
-	align-items: center;
-	gap: 8px;
-	background: transparent;
-	border: none;
-	color: var(--fg-muted);
-	font-size: calc(13px * var(--font-scale));
-	font-weight: 600;
-	cursor: pointer;
-	padding: 6px 0;
 	width: 100%;
+	min-height: 44px;
+	margin: -8px 0;
+	padding: 0;
+	border: none;
+	background: none;
+	font-family: inherit;
 	text-align: left;
-}
-
-@media (pointer: fine) {
-	.md-cycle-toggle:hover {
-		color: var(--fg);
-	}
-}
-
-.md-cycle-title {
-	flex: 1;
-}
-
-.md-cycle-count {
-	font-weight: 400;
-	color: var(--fg-faint);
+	cursor: pointer;
 }
 
 .md-cycle-body {
 	margin-top: 8px;
-	display: flex;
-	flex-direction: column;
-	gap: 4px;
+	padding-top: 4px;
+	border-top: 1px solid var(--border);
 }
 
 .md-cycle-list {
 	display: flex;
 	flex-direction: column;
-	gap: 2px;
 }
 
 .md-cycle-item {
 	display: flex;
 	align-items: center;
-	justify-content: space-between;
-	padding: 4px 8px;
-	border-radius: 4px;
+	gap: 6px;
 	min-height: 44px;
-	background: var(--bg-inset);
+}
+
+.md-cycle-item + .md-cycle-item {
+	border-top: 1px solid var(--border);
 }
 
 .md-cycle-label {
+	flex: 1;
+	min-width: 0;
+	min-height: 44px;
 	display: flex;
 	align-items: center;
-	gap: 10px;
+	gap: 8px;
 	cursor: pointer;
-	flex: 1;
-	user-select: none;
+}
+
+.md-cycle-label input {
+	width: 20px;
+	height: 20px;
+	margin: 0;
+	accent-color: var(--accent);
 }
 
 .md-cycle-name {
 	font-size: calc(14px * var(--font-scale));
-	font-weight: 500;
+	font-weight: 600;
+	white-space: nowrap;
 }
 
 .md-cycle-id {
-	font-size: calc(11px * var(--font-scale));
-	color: var(--fg-faint);
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
 	font-family: var(--font-mono);
+	font-size: calc(12px * var(--font-scale));
+	color: var(--fg-faint);
 }
 
 .md-cycle-actions {
 	display: flex;
-	align-items: center;
 	gap: 4px;
 }
 
 .md-cycle-btn {
-	min-width: 44px;
-	min-height: 44px;
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
-	background: transparent;
-	border: 1px solid var(--border);
-	border-radius: 4px;
+	width: 44px;
+	height: 44px;
+	border: 1px solid var(--border-strong);
+	border-radius: 10px;
+	background: none;
 	color: var(--fg);
 	cursor: pointer;
-	padding: 0;
 }
 
 .md-cycle-btn:disabled {
-	opacity: 0.25;
+	color: var(--fg-faint);
+	border-color: var(--border);
 	cursor: not-allowed;
-}
-
-@media (pointer: fine) {
-	.md-cycle-btn:not(:disabled):hover {
-		background: var(--bg-inset);
-	}
 }

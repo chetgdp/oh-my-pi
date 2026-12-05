@@ -1606,3 +1606,9 @@ TUI focus-agent parity: a subagent's session renders in the main transcript view
 - Drag-up band under the open sheet 24px to 44px (`HANDLE_HIT_BAND`).
 - Chevron and title close looked different from a pill swipe: the menu body flashed over the header. Cause: button closes ran transform and clip-path as CSS transitions, which WebKit runs out of step. Every settle now paints transform and clip together per frame, like a drag (`settle()` in `use-sheet-drag.ts`).
 - Flat top bar hover backgrounds only under `(hover: hover)`, so iOS does not keep a grey square on the tapped chevron.
+
+## 2026-12-05: Models screen and picker match the control center
+
+- Picker: thinking level (4x2 `cc-seg`, defaults to `auto` when the model has none) and scope sit above the list; tapping a model applies it and closes, no Confirm button. One-line rows (name, tag, lock, tps and ttft), one shared `PickerRow`. Raw id and role chips removed from rows.
+- Models screen sections (Active, Roles, Agents, Providers) use `cc-lbl` headings and `cc-tile` cards; one column on phones, two at 720px and wider. Tapping the Active tile opens the picker (the Pick button is gone).
+- Old picker rules moved out of `models.css` into `picker.css`; dead `mps-*` selectors removed from `clear-screens.css`, which now gives the picker and Models `cc-seg` the glass style.

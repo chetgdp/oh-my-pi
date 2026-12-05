@@ -70,7 +70,7 @@ export function RolesSection({
 
 	return (
 		<section className="md-section md-roles-section">
-			<div className="md-list">
+			<div className="md-grid">
 				{orderedRoles.map(role => (
 					<RoleRow
 						key={role.id}
@@ -88,7 +88,7 @@ export function RolesSection({
 				{!isAdding ? (
 					<button
 						type="button"
-						className="md-new-role-btn"
+						className="cc-tile md-new-role-btn"
 						onClick={() => {
 							setIsAdding(true);
 							setValidationError(null);
@@ -98,7 +98,7 @@ export function RolesSection({
 						<span>New role</span>
 					</button>
 				) : (
-					<div className="md-new-role-form">
+					<div className="cc-tile md-new-role-form">
 						<div className="md-new-role-input-row">
 							<input
 								type="text"

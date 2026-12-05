@@ -47,59 +47,50 @@ export function ActiveSection({ state, roles, streaming, onPick, onCycle }: Acti
 
 	return (
 		<section className="md-section md-active-section">
-			<div className="md-active-card">
-				<div className="md-active-header">
-					<div className="md-active-info">
-						<div className="md-active-name-row">
-							<span className="md-active-name">{modelName}</span>
-							{thinkingLevel !== undefined && (
-								<span className="md-active-thinking">thinking: {thinkingLevel}</span>
-							)}
-						</div>
-						<div className="md-active-explanation">{explanation}</div>
-						{streaming && <div className="md-active-hint">applies at next request</div>}
-					</div>
-					<div className="md-active-actions">
-						<button type="button" className="md-btn md-btn--pick" onClick={onPick}>
-							Pick
-						</button>
-						<div className="md-cycle-buttons">
-							<button
-								type="button"
-								className="md-btn md-btn--icon"
-								disabled={!canCycle}
-								onClick={() => onCycle("backward")}
-								aria-label="Previous role in cycle"
-								title="Previous role"
-							>
-								<ChevronLeft size={16} />
-							</button>
-							<button
-								type="button"
-								className="md-btn md-btn--icon"
-								disabled={!canCycle}
-								onClick={() => onCycle("forward")}
-								aria-label="Next role in cycle"
-								title="Next role"
-							>
-								<ChevronRight size={16} />
-							</button>
-						</div>
-					</div>
-				</div>
+			<div className="cc-tile md-active-card">
+				<button type="button" className="md-active-pick" onClick={onPick} aria-label="Pick model">
+					<span className="cc-h md-active-head">
+						<span className="md-active-src">{explanation}</span>
+						{streaming && <span className="md-active-hint">applies at next request</span>}
+						<ChevronRight size={15} className="cc-go" />
+					</span>
+					<span className="md-active-line">
+						<span className="cc-nm md-active-name">{modelName}</span>
+						{thinkingLevel !== undefined && <span className="md-active-think">{thinkingLevel}</span>}
+					</span>
+				</button>
 
 				{cycleOrder.length > 0 && (
 					<div className="md-cycle-track" aria-label="Cycle order">
-						{cycleOrder.map(roleId => {
-							const roleObj = roles?.roles.find(r => r.id === roleId);
-							const label = roleObj?.name ?? roleId;
-							const isActive = roleId === activeRoleKey;
-							return (
-								<span key={roleId} className={`md-cycle-chip ${isActive ? "md-cycle-chip--active" : ""}`}>
-									{label}
-								</span>
-							);
-						})}
+						<button
+							type="button"
+							className="md-cycle-step"
+							disabled={!canCycle}
+							onClick={() => onCycle("backward")}
+							aria-label="Previous role in cycle"
+						>
+							<ChevronLeft size={16} />
+						</button>
+						<div className="md-cycle-chips">
+							{cycleOrder.map(roleId => {
+								const label = roles?.roles.find(r => r.id === roleId)?.name ?? roleId;
+								const isActive = roleId === activeRoleKey;
+								return (
+									<span key={roleId} className={`md-cycle-chip${isActive ? " md-cycle-chip--active" : ""}`}>
+										{label}
+									</span>
+								);
+							})}
+						</div>
+						<button
+							type="button"
+							className="md-cycle-step"
+							disabled={!canCycle}
+							onClick={() => onCycle("forward")}
+							aria-label="Next role in cycle"
+						>
+							<ChevronRight size={16} />
+						</button>
 					</div>
 				)}
 			</div>
