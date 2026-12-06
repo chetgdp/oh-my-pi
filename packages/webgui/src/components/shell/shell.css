@@ -468,7 +468,8 @@ html:has(.cc) .tb-grabber {
 
 .cc {
 	position: fixed;
-	top: 0;
+	/* Follows .sh-app: with the keyboard up iOS pans the visible area, and a top-0 sheet would ride up under it. */
+	top: var(--viewport-offset, 0px);
 	left: var(--cc-left, 0px);
 	width: var(--cc-width, 100%);
 	max-height: calc(100dvh - 40px);
@@ -533,6 +534,10 @@ html:has(.cc) .tb-grabber {
 .cc[data-nested] {
 	height: var(--cc-nested-h, calc(100dvh - 40px));
 	max-height: none;
+}
+/* Keyboard up (App.tsx pins --viewport-height): the sheet runs down to the keyboard and covers the composer. */
+html[data-keyboard="true"] .cc[data-nested] {
+	height: var(--viewport-height);
 }
 
 .cc-nav {

@@ -10,6 +10,14 @@
 	flex-shrink: 0;
 }
 
+/* Touch keyboard up: the sheet ends at the keyboard and the fixed settings would leave the list no height.
+   Desktop focus sets data-keyboard too and has the room, so it keeps them. */
+@media (pointer: coarse) {
+	html[data-keyboard="true"] .mps-settings > :not(.mps-header, .mps-kinds) {
+		display: none;
+	}
+}
+
 .mps-search {
 	flex: 1 1 auto;
 	min-width: 0;

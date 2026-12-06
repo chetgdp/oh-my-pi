@@ -1625,3 +1625,9 @@ TUI focus-agent parity: a subagent's session renders in the main transcript view
 - Resume, New session and Servers are exclusive: opening one closes the others.
 - A spinner sits under the Resume list while older weeks exist and doubles as the load sentinel, so a fast fetch never flashes blank; it becomes "No more sessions" at the end.
 - Main menu button bar and the Resume search bar are sticky: after a long scroll the close button and search stay on screen (page and sidebar).
+
+## 2026-12-05: Model picker with the keyboard up
+
+- With the keyboard up the nested sheet runs down to the keyboard (`--viewport-height`) and its top follows `--viewport-offset` like `.sh-app`; before, it stopped short of the composer and the transcript showed through the gap.
+- On touch, while the keyboard is up the picker hides Thinking and Scope so search, kind tabs and the model list get the room; before, the fixed settings left the list no height and no model could be picked.
+- Pull lip dead after a pill retract is fixed; removed from TASK.md.
