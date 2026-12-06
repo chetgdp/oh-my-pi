@@ -57,14 +57,7 @@ function TaskRows({ tasks }: { tasks: readonly TodoItem[] }): ReactNode {
 		const isLast = tIdx === tasks.length - 1;
 		const rail = ` │   ${isLast ? "└─ " : "├─ "}`;
 		const marker = task.status === "completed" ? "☑" : "☐";
-		const suffix =
-			task.status === "in_progress"
-				? " (in progress)"
-				: task.status === "blocked"
-					? task.blocker
-						? ` (blocked: ${task.blocker})`
-						: " (blocked)"
-					: null;
+		const suffix = task.status === "in_progress" ? " (in progress)" : null;
 		return (
 			<div key={task.content || `t-${tIdx}`} className={`tv-todo-row tv-todo-task--${task.status}`}>
 				<span className={`tv-todo-rail tv-todo-rail--outer${isLast ? "" : " tv-todo-rail--inner"}`}>{rail}</span>

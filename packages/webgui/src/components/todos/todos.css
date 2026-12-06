@@ -124,10 +124,6 @@
 	border-left-color: var(--fg-faint);
 }
 
-.td-task-row--blocked {
-	border-left-color: var(--warn);
-}
-
 /* Read-only list (focused subagent): rows carry no tap affordance */
 .td-panel--readonly .td-task-row {
 	cursor: default;
@@ -188,12 +184,6 @@
 	border-color: var(--fg-faint);
 	color: var(--fg-faint);
 	background: color-mix(in oklch, var(--fg-faint) 15%, transparent);
-}
-
-.td-status-btn--blocked {
-	border-color: var(--warn);
-	color: var(--warn);
-	background: color-mix(in oklch, var(--warn) 15%, transparent);
 }
 
 /* Task details */
@@ -257,11 +247,6 @@
 .td-task-badge--abandoned {
 	background: color-mix(in oklch, var(--fg-faint) 15%, transparent);
 	color: var(--fg-faint);
-}
-
-.td-task-badge--blocked {
-	background: color-mix(in oklch, var(--warn) 15%, transparent);
-	color: var(--warn);
 }
 
 .td-task-blocker {

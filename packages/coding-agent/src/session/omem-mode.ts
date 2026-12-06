@@ -21,12 +21,8 @@ import {
 } from "@oh-my-pi/pi-ai";
 import type { ToolDefinition } from "../extensibility/extensions";
 import { isRecord, logger } from "@oh-my-pi/pi-utils";
-import {
-	AUTO_THINKING,
-	type ConfiguredThinkingLevel,
-	shouldDisableReasoning,
-	toReasoningEffort,
-} from "@oh-my-pi/pi-tui/thinking";
+import { AUTO_THINKING, shouldDisableReasoning, toReasoningEffort } from "../thinking/levels";
+import type { ConfiguredThinkingLevel } from "../utils/render-utils";
 import { getModelMatchPreferences, resolveModelRoleValue } from "../config/model-resolver";
 import { formatModelRoleAlias } from "../config/model-roles";
 import type { Settings } from "../config/settings";
@@ -34,7 +30,7 @@ import { Omem, type OmemCompleteFn, type OmemImage, OmemLockedError, type OmemRe
 import { byteLength, TEXT_CHARS, WHOLE_BYTES } from "../omem/sizes";
 import { HOSTLINK_INCOMING_CUSTOM_TYPE } from "../hostlink/constants";
 import { OMEM_SESSION_NOTICE_TYPE } from "../omem/session-tools";
-import { resolveReadPath, splitPathAndSelPreferringLiteralSync } from "../tools/path-utils";
+import { resolveToCwd, splitPathAndSelPreferringLiteralSync } from "../tools/path-utils";
 import type { AgentSessionEvent } from "./agent-session-events";
 import { BLOB_HASH_RE, BlobStore } from "./blob-store";
 import type { CustomMessage } from "./messages";
@@ -132,7 +128,7 @@ function readRef(readPath: string, cwd: string, hash: string): OmemRef {
 	const split = splitPathAndSelPreferringLiteralSync(readPath, cwd);
 	const ref: OmemRef = {
 		source: "file",
-		target: resolveReadPath(split.path, cwd),
+		target: resolveToCwd(split.path, cwd),
 		hash,
 		at,
 	};
@@ -429,9 +425,9 @@ export class OmemMode {
 
 	/** Logs replies, tool calls, tool results and turn failures; thinking never enters the store. */
 	observe(event: AgentSessionEvent): void {
-		if (event.type === "agent_end") {
-			// yielded false: the agent continues on its own (retry, continuation); the turn has not stopped.
-			if (event.yielded === false) return;
+		// The turn stops at the run's end, or at a pause where the model yielded; an unyielded
+		// pause means the agent continues on its own (retry, continuation).
+		if (event.type === "agent_end" || (event.type === "agent_pause" && event.yielded)) {
 			for (const call of this.#calls.values()) this.omem.append("tool", call);
 			this.#calls.clear();
 			this.#readPaths.clear();

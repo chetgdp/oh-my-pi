@@ -64,9 +64,7 @@ export default class ShellInstall extends Command {
 		const setup = Bun.spawnSync(plan.setup, { stdio: ["inherit", "inherit", "inherit"] });
 		if (setup.exitCode !== 0) process.exit(setup.exitCode ?? 1);
 		if (!dryRun && Bun.which("omp-shell") === null) {
-			process.stderr.write(
-				`omp-shell is not on PATH. Add ${path.join(os.homedir(), ".bun", "bin")} to PATH.\n`,
-			);
+			process.stderr.write(`omp-shell is not on PATH. Add ${path.join(os.homedir(), ".bun", "bin")} to PATH.\n`);
 		}
 	}
 }

@@ -215,11 +215,11 @@ describe("Settings layer refresh", () => {
 
 	describe("unchanged-source skip", () => {
 		const configReads = (spy: { mock: { calls: unknown[][] } }) =>
-			spy.mock.calls.filter(([file]) => file === configPath()).length;
+			spy.mock.calls.filter(([file]) => file === box.configPath).length;
 
 		it("skips re-reading when no source changed and re-reads after an external edit", async () => {
 			await writeConfig({ compaction: { enabled: true } });
-			const settings = await Settings.init({ cwd: startProject, agentDir });
+			const settings = await init(bareProject);
 			await settings.reloadFromDisk();
 
 			const readSpy = spyOn(fs.promises, "readFile");
@@ -229,7 +229,7 @@ describe("Settings layer refresh", () => {
 
 				await writeConfig({ compaction: { enabled: false } });
 				const future = new Date(Date.now() + 5_000);
-				fs.utimesSync(configPath(), future, future);
+				fs.utimesSync(box.configPath, future, future);
 				await settings.reloadFromDisk();
 				expect(configReads(readSpy)).toBe(1);
 				expect(cfgCompactionEnabled.get(settings)).toBe(false);
@@ -242,11 +242,11 @@ describe("Settings layer refresh", () => {
 		});
 
 		it("picks up a source file that appears after the last reload", async () => {
-			const settings = await Settings.init({ cwd: startProject, agentDir });
+			const settings = await init(bareProject);
 			await settings.reloadFromDisk();
 			await settings.reloadFromDisk();
 
-			writeProjectSettings(startProject, { compaction: { enabled: false } });
+			await writeProjectSettings(bareProject, { compaction: { enabled: false } });
 			await settings.reloadFromDisk();
 			expect(cfgCompactionEnabled.get(settings)).toBe(false);
 			expect(cfgCompactionEnabled.provenance(settings)).toBe("project");
@@ -254,7 +254,7 @@ describe("Settings layer refresh", () => {
 
 		it("keeps an in-process write across a following reload", async () => {
 			await writeConfig({ temperature: 0.2 });
-			const settings = await Settings.init({ cwd: startProject, agentDir });
+			const settings = await init(bareProject);
 			await settings.reloadFromDisk();
 
 			cfgTemperature.set(settings, 0.7);
@@ -262,7 +262,7 @@ describe("Settings layer refresh", () => {
 			expect(cfgTemperature.get(settings)).toBe(0.7);
 			await settings.reloadFromDisk();
 			expect(cfgTemperature.get(settings)).toBe(0.7);
-			expect(YAML.parse(await Bun.file(configPath()).text())).toMatchObject({ temperature: 0.7 });
+			expect(await readYaml(box.configPath)).toMatchObject({ temperature: 0.7 });
 		});
 	});
 });

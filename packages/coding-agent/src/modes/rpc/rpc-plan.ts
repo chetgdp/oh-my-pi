@@ -7,7 +7,7 @@ import type { AgentToolResult } from "@oh-my-pi/pi-agent-core";
 import { CompactionCancelledError } from "@oh-my-pi/pi-agent-core/compaction";
 import type { Model } from "@oh-my-pi/pi-ai";
 import { modelsAreEqual } from "@oh-my-pi/pi-catalog/models";
-import type { ConfiguredThinkingLevel } from "@oh-my-pi/pi-tui/thinking";
+import type { ConfiguredThinkingLevel } from "../../utils/render-utils";
 import { logger, prompt, Snowflake } from "@oh-my-pi/pi-utils";
 import {
 	humanizePlanTitle,
@@ -35,7 +35,6 @@ import type {
 
 export interface RpcPlanTuiDelegate {
 	isPlanModeEnabled(): boolean;
-	isPlanModePaused(): boolean;
 	getPlanFilePath(): string | undefined;
 	enterPlanMode(options?: {
 		planFilePath?: string;
@@ -148,12 +147,10 @@ export class RpcPlanCoordinator {
 	getPlanState(): RpcPlanState {
 		const available = this.#session.settings instanceof Settings ? cfgPlanEnabled.get(this.#session.settings) : false;
 		let enabled = false;
-		let paused = false;
 		let planFilePath: string | undefined;
 
 		if (this.#tuiDelegate) {
 			enabled = this.#tuiDelegate.isPlanModeEnabled();
-			paused = this.#tuiDelegate.isPlanModePaused();
 			planFilePath = this.#tuiDelegate.getPlanFilePath();
 		} else {
 			const planState = this.#session.getPlanModeState?.();
@@ -164,7 +161,8 @@ export class RpcPlanCoordinator {
 		return {
 			available,
 			enabled,
-			paused,
+			// Upstream plan mode has no paused state.
+			paused: false,
 			...(planFilePath ? { planFilePath } : {}),
 		};
 	}

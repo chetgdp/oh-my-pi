@@ -7,7 +7,7 @@ import {
 	textValue,
 	type HtmlFormData,
 	type HtmlFormValue,
-} from "@oh-my-pi/pi-tui/html-form/data";
+} from "../../lib/html-form-data";
 import type {
 	ChoiceField,
 	FormBlock,
@@ -15,7 +15,7 @@ import type {
 	FormSpan,
 	HtmlForm,
 	TextField,
-} from "@oh-my-pi/pi-tui/html-form/parse";
+} from "@oh-my-pi/pi-coding-agent/tools/html-form/parse";
 import type { RpcExtensionUIResponse } from "@oh-my-pi/pi-coding-agent/modes/rpc/rpc-types";
 
 export interface FormDialogProps {
@@ -151,7 +151,7 @@ export function FormDialog({ id, form, queued, onAnswer, onClose, docked = false
 			setErrors(nextErrors);
 			return;
 		}
-		onAnswer({ type: "extension_ui_response", id, formData });
+		onAnswer({ type: "extension_ui_response", id, data: formData });
 	}
 
 	function toggle(index: number, field: ChoiceField, option: number): void {

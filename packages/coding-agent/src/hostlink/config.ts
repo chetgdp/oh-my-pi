@@ -44,8 +44,7 @@ export function parseHostlinkConfig(raw: unknown): ConfigResult {
 	const peer = raw.peer;
 	if (!isRecord(peer)) return invalid("peer", enabled);
 	if (typeof peer.name !== "string" || !PEER_NAME_RE.test(peer.name)) return invalid("peer.name", enabled);
-	if (typeof peer.address !== "string" || !isTailnetIpv4(peer.address))
-		return invalid("peer.address", enabled);
+	if (typeof peer.address !== "string" || !isTailnetIpv4(peer.address)) return invalid("peer.address", enabled);
 	return { kind: "ok", config: { enabled, port, peer: { name: peer.name, address: peer.address } } };
 }
 

@@ -1,5 +1,5 @@
 import { readLiveRpcHost } from "@oh-my-pi/pi-coding-agent/modes/rpc/rpc-registry";
-import { CombinedAutocompleteProvider } from "@oh-my-pi/pi-tui/autocomplete";
+import { CombinedAutocompleteProvider } from "@oh-my-pi/pi-coding-agent/autocomplete/autocomplete";
 import { logger } from "@oh-my-pi/pi-utils";
 import type { DaemonOptions } from "./options";
 

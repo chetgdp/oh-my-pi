@@ -6,7 +6,7 @@ import { serveRpc } from "../src/modes/rpc/rpc-server";
 import { USER_TODO_EDIT_CUSTOM_TYPE } from "../src/tools/todo";
 import type { AgentSession } from "../src/session/agent-session";
 import type { AgentSessionEvent } from "../src/session/agent-session-events";
-import type { TodoPhase } from "@oh-my-pi/pi-tui/tools/todo";
+import type { TodoPhase } from "../src/tools/details/todo";
 
 function createHarness() {
 	const storage = new MemorySessionStorage();

@@ -1,8 +1,7 @@
 import type { AgentMessage } from "@oh-my-pi/pi-agent-core";
 import type { AssistantMessage } from "@oh-my-pi/pi-ai";
 import type { AgentSessionEvent } from "../../session/agent-session-events";
-import { deobfuscateAgentMessages, deobfuscateAssistantContent } from "../../secrets/message-transform";
-import type { SecretObfuscator } from "../../secrets/obfuscator";
+import { toWireEvent, type WireAgentEnd } from "../../session/loop-end-wire";
 import type { SessionEntry } from "../../session/session-entries";
 import type { SessionManager } from "../../session/session-manager";
 import type {
@@ -20,7 +19,6 @@ import type {
 
 export interface RpcV3TranslatorHost {
 	readonly sessionManager: SessionManager;
-	readonly obfuscator?: SecretObfuscator;
 	readonly agent: {
 		readonly state: {
 			readonly streamMessage: AgentMessage | null;
@@ -233,10 +231,11 @@ export class RpcV3Translator {
 				if (job?.state === "running") queueMicrotask(() => this.#handleJobFrame(event.toolCallId, job, ""));
 				return false;
 			}
+			case "agent_pause":
 			case "agent_end": {
 				this.#activeAssistantStream = null;
 				// v3 already delivered every message; resending them costs megabytes on long runs.
-				const { messages: _messages, ...signal } = event;
+				const { messages: _messages, ...signal } = toWireEvent(event) as WireAgentEnd;
 				this.#output(signal);
 				return true;
 			}
@@ -281,14 +280,14 @@ export class RpcV3Translator {
 			}
 			const newerEntries = branch.slice(afterIndex + 1);
 			if (newerEntries.length <= limit) {
-				entries = this.#deobfuscateEntries(newerEntries);
+				entries = newerEntries;
 				hasMore = false;
 				echoedAfter = command.after;
 				live = this.#captureLiveStream();
 			} else {
 				// Too many newer entries to return as a delta; fall back to normal newest page.
 				const startIndex = Math.max(0, branch.length - limit);
-				entries = this.#deobfuscateEntries(branch.slice(startIndex));
+				entries = branch.slice(startIndex);
 				hasMore = startIndex > 0;
 				live = this.#captureLiveStream();
 			}
@@ -298,19 +297,14 @@ export class RpcV3Translator {
 				return { success: false, error: "branch_changed" };
 			}
 			const startIndex = Math.max(0, beforeIndex - limit);
-			entries = this.#deobfuscateEntries(branch.slice(startIndex, beforeIndex));
+			entries = branch.slice(startIndex, beforeIndex);
 			hasMore = startIndex > 0;
 		} else {
 			const startIndex = Math.max(0, branch.length - limit);
-			entries = this.#deobfuscateEntries(branch.slice(startIndex));
+			entries = branch.slice(startIndex);
 			hasMore = startIndex > 0;
 			live = this.#captureLiveStream();
 		}
-		// Deobfuscation preserves identity when nothing was restored, so a new reference means a
-		// restored secret; clients use the flag to keep such pages out of persistent caches.
-		const streamMsg = this.#host.agent.state.streamMessage;
-		const secrets = this.#restoredInPage || live.some(l => l.message !== streamMsg);
-		this.#restoredInPage = false;
 		return {
 			success: true,
 			data: {
@@ -319,17 +313,8 @@ export class RpcV3Translator {
 				hasMore,
 				live,
 				...(echoedAfter !== undefined ? { after: echoedAfter } : {}),
-				...(secrets ? { secrets: true as const } : {}),
 			},
 		};
-	}
-
-	#restoredInPage = false;
-
-	#deobfuscateEntries(source: SessionEntry[]): SessionEntry[] {
-		const shown = source.map(e => this.#deobfuscateEntry(e));
-		if (shown.some((e, i) => e !== source[i])) this.#restoredInPage = true;
-		return shown;
 	}
 
 	#captureLiveStream(): RpcV3Live[] {
@@ -338,7 +323,7 @@ export class RpcV3Translator {
 			if (!this.#activeAssistantStream) {
 				this.#activeAssistantStream = streamFromPartial(this.#nextSid++, streamMsg);
 			}
-			return [{ sid: this.#activeAssistantStream.sid, message: this.#deobfuscateMessage(streamMsg) }];
+			return [{ sid: this.#activeAssistantStream.sid, message: streamMsg }];
 		}
 		return [];
 	}
@@ -352,7 +337,7 @@ export class RpcV3Translator {
 		this.#output({
 			type: "msg_start",
 			sid,
-			message: { ...this.#deobfuscateMessage(event.message), content: [] },
+			message: { ...event.message, content: [] },
 		});
 	}
 
@@ -366,7 +351,7 @@ export class RpcV3Translator {
 			sid = this.#nextSid++;
 			stream = streamFromPartial(sid, event.message);
 			this.#activeAssistantStream = stream;
-			this.#output({ type: "msg_start", sid, message: this.#deobfuscateMessage(event.message) });
+			this.#output({ type: "msg_start", sid, message: event.message });
 			// The partial already contains this event's start/delta; only a block end adds the final block.
 			const kind = event.assistantMessageEvent.type;
 			if (kind !== "text_end" && kind !== "thinking_end" && kind !== "toolcall_end" && kind !== "image_end") return;
@@ -495,7 +480,7 @@ export class RpcV3Translator {
 					type: "block_end",
 					sid,
 					block: ev.contentIndex,
-					content: this.#deobfuscateBlock(block),
+					content: block,
 				});
 				break;
 			}
@@ -520,7 +505,7 @@ export class RpcV3Translator {
 					type: "block_end",
 					sid,
 					block: ev.contentIndex,
-					content: this.#deobfuscateBlock(block),
+					content: block,
 				});
 				break;
 			}
@@ -540,7 +525,7 @@ export class RpcV3Translator {
 					type: "block_end",
 					sid,
 					block: ev.contentIndex,
-					content: this.#deobfuscateBlock(block),
+					content: block,
 				});
 				break;
 			}
@@ -551,7 +536,7 @@ export class RpcV3Translator {
 					type: "block_end",
 					sid,
 					block: ev.contentIndex,
-					content: this.#deobfuscateBlock(block),
+					content: block,
 				});
 				break;
 			}
@@ -571,7 +556,7 @@ export class RpcV3Translator {
 		this.#output({
 			type: "msg_end",
 			sid,
-			message: this.#deobfuscateMessage(message),
+			message: message,
 		});
 	}
 
@@ -788,12 +773,8 @@ export class RpcV3Translator {
 			}
 		}
 
-		const shown = this.#deobfuscateEntry(entry);
-		const secrets = shown !== entry ? { secrets: true as const } : {};
 		const event: RpcV3Event =
-			matchingSid !== undefined
-				? { type: "entry", entry: shown, sid: matchingSid, ...secrets }
-				: { type: "entry", entry: shown, ...secrets };
+			matchingSid !== undefined ? { type: "entry", entry, sid: matchingSid } : { type: "entry", entry };
 		this.#output(event);
 	}
 
@@ -803,42 +784,5 @@ export class RpcV3Translator {
 		// Pending sids survive: a save landing after the move still resolves its frozen row, and the
 		// parentId check already drops entries that are off the new branch.
 		this.#output({ type: "branch", leafId });
-	}
-
-	// v2 and the TUI show secrets restored; entries and live rows must match what msg_end showed.
-	#deobfuscateMessage(message: AgentMessage): AgentMessage {
-		const obfuscator = this.#host.obfuscator;
-		if (!obfuscator?.hasSecrets()) return message;
-		return deobfuscateAgentMessages(obfuscator, [message])[0];
-	}
-
-	#deobfuscateBlock(block: AssistantMessage["content"][number]): AssistantMessage["content"][number] {
-		const obfuscator = this.#host.obfuscator;
-		if (!obfuscator?.hasSecrets()) return block;
-		return deobfuscateAssistantContent(obfuscator, [block])[0];
-	}
-
-	#deobfuscateEntry(entry: SessionEntry): SessionEntry {
-		const obfuscator = this.#host.obfuscator;
-		if (!obfuscator?.hasSecrets()) return entry;
-		switch (entry.type) {
-			case "message": {
-				const message = this.#deobfuscateMessage(entry.message);
-				return message === entry.message ? entry : { ...entry, message };
-			}
-			case "branch_summary": {
-				const summary = obfuscator.deobfuscate(entry.summary);
-				return summary === entry.summary ? entry : { ...entry, summary };
-			}
-			case "compaction": {
-				const summary = obfuscator.deobfuscate(entry.summary);
-				const shortSummary =
-					entry.shortSummary === undefined ? undefined : obfuscator.deobfuscate(entry.shortSummary);
-				if (summary === entry.summary && shortSummary === entry.shortSummary) return entry;
-				return { ...entry, summary, shortSummary };
-			}
-			default:
-				return entry;
-		}
 	}
 }

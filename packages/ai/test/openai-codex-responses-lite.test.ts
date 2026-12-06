@@ -3,7 +3,6 @@ import { type } from "@oh-my-pi/omptype";
 import {
 	type CodexRequestOptions,
 	type InputItem,
-	type RequestBody,
 	moveCodexInstructionsToInput,
 	transformRequestBody,
 	withCodexRoutingFieldsFirst,
@@ -379,10 +378,7 @@ describe("openai-codex Responses Lite input shaping", () => {
 		try {
 			for (const configured of configuredLiteCases) {
 				Bun.env.PI_CODEX_RESPONSES_LITE = configured.env;
-				let captured: CapturedCodexRequest | undefined;
-				const fetchMock = createCodexFetchMock(createCodexSse(COMPLETED_CODEX_EVENTS), request => {
-					captured = request;
-				});
+				const fetchMock = captureFetch(() => sseResponse(toSse(COMPLETED_EVENTS)));
 				await streamOpenAICodexResponses(model, context, {
 					apiKey: createCodexTestToken(),
 					fetch: fetchMock,
@@ -391,6 +387,7 @@ describe("openai-codex Responses Lite input shaping", () => {
 					toolChoice: { type: "function", name: "think" },
 				}).result();
 
+				const captured = fetchMock.requests[0];
 				if (!captured) throw new Error("expected a captured Codex request");
 				expect(captured.headers.get("x-openai-internal-codex-responses-lite")).toBeNull();
 				expect(captured.body.tools).toHaveLength(2);
@@ -400,10 +397,7 @@ describe("openai-codex Responses Lite input shaping", () => {
 
 			delete Bun.env.PI_CODEX_RESPONSES_LITE;
 			const modelDefault = createCodexModel("gpt-5.6-terra", { useResponsesLite: true });
-			let captured: CapturedCodexRequest | undefined;
-			const fetchMock = createCodexFetchMock(createCodexSse(COMPLETED_CODEX_EVENTS), request => {
-				captured = request;
-			});
+			const fetchMock = captureFetch(() => sseResponse(toSse(COMPLETED_EVENTS)));
 			await streamOpenAICodexResponses(modelDefault, context, {
 				apiKey: createCodexTestToken(),
 				fetch: fetchMock,
@@ -412,6 +406,7 @@ describe("openai-codex Responses Lite input shaping", () => {
 				toolChoice: { type: "function", name: "think" },
 			}).result();
 
+			const captured = fetchMock.requests[0];
 			if (!captured) throw new Error("expected a captured Codex request");
 			expect(captured.headers.get("x-openai-internal-codex-responses-lite")).toBeNull();
 			expect(captured.body.tools).toHaveLength(2);

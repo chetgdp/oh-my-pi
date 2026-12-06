@@ -713,14 +713,6 @@
 	font-weight: 500;
 }
 
-.tv-todo-task--blocked {
-	color: var(--tv-warn);
-}
-
-.tv-todo-task--blocked .tv-todo-marker {
-	color: var(--tv-warn);
-}
-
 .tv-todo-task--abandoned {
 	color: var(--tv-faint);
 }

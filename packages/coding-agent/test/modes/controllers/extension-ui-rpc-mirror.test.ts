@@ -3,31 +3,24 @@
  * the TUI dialog races the clients' copy, first answer wins and the other side
  * is cancelled; clients attaching while a dialog is pending get it replayed.
  */
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "bun:test";
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test";
 import * as fs from "node:fs";
 import * as net from "node:net";
 import * as os from "node:os";
 import * as path from "node:path";
-import { type Component, Container, isFocusable } from "@oh-my-pi/pi-tui";
-import { CustomEditor } from "@oh-my-pi/pi-tui/prompt/custom-editor";
-import { getEditorTheme, getThemeByName, setThemeInstance } from "@oh-my-pi/pi-tui/theme";
-import { parseHtmlForm } from "@oh-my-pi/pi-tui/html-form/parse";
 import { removeSyncWithRetries } from "@oh-my-pi/pi-utils";
 import type { ExtensionAskDialogQuestion } from "../../../src/extensibility/extensions";
 import { ExtensionUiController } from "../../../src/modes/controllers/extension-ui-controller";
 import { RpcServeController } from "../../../src/modes/rpc/rpc-serve-controller";
 import { serveRpc } from "../../../src/modes/rpc/rpc-server";
 import { TuiSessionLock } from "../../../src/modes/rpc/tui-session-lock";
-import { Settings } from "../../../src/config/settings";
 import type { InteractiveModeContext } from "../../../src/modes/types";
+import { initTheme } from "../../../src/ui/theme/service";
+import { attachTerminal, createInteractiveModeContext } from "../../helpers/interactive-mode-context";
 
 type Frame = Record<string, unknown>;
 
-beforeAll(async () => {
-	const dark = await getThemeByName("dark");
-	if (!dark) throw new Error("Failed to load dark theme");
-	setThemeInstance(dark);
-});
+beforeAll(() => initTheme());
 
 /** One authenticated raw socket that records every frame it receives. */
 class Client {
@@ -99,13 +92,6 @@ function makeStubSession(): Record<string, unknown> {
 		mcpPromptCommands: [],
 		sessionId: "stub-session",
 		model: "test-model",
-		settings: Settings.isolated(),
-		sessionManager: {
-			onPersistenceError: () => () => {},
-			onPersistenceNotice: () => () => {},
-			getCwd: () => "/tmp",
-			releaseVoiceChannel: () => {},
-		},
 		hasPendingAsyncWork: () => false,
 		async settleAsyncWork() {},
 	};
@@ -138,33 +124,11 @@ afterEach(async () => {
 });
 
 async function makeHarness(options: { serving: boolean }) {
-	const editor = new CustomEditor(getEditorTheme());
-	const editorContainer = new Container();
-	editorContainer.addChild(editor);
-	let focused: Component | null = editor;
-	editor.focused = true;
-	const ctx = {
-		editor,
-		ui: {
-			requestRender: vi.fn(),
-			getFocused: () => focused,
-			setFocus: (component: Component | null) => {
-				if (focused && isFocusable(focused)) focused.focused = false;
-				focused = component;
-				if (focused && isFocusable(focused)) focused.focused = true;
-			},
-			showOverlay: vi.fn(),
-			terminal: { rows: 40, columns: 120 },
-		},
-		editorContainer,
+	const ctx = createInteractiveModeContext({
 		session: makeStubSession(),
 		sessionManager: { getSessionId: () => "stub-session", getSessionName: () => undefined, getCwd: () => "/tmp" },
-		shutdown: async () => {},
-		closeLinkBrowser: () => {},
-		planModeEnabled: false,
-		planModePaused: false,
-		planModePlanFilePath: undefined,
-	} as unknown as InteractiveModeContext & { rpcServeController?: RpcServeController };
+	}) as InteractiveModeContext & { rpcServeController?: RpcServeController };
+	const term = attachTerminal(ctx);
 	if (options.serving) {
 		// Interactive mode takes the lock through tui-session-lock before serving.
 		tuiLock = new TuiSessionLock({ dir: tmpDir });
@@ -176,12 +140,10 @@ async function makeHarness(options: { serving: boolean }) {
 	const controller = new ExtensionUiController(ctx);
 	return {
 		controller,
-		editor,
-		getFocused: () => focused,
-		handleInput(data: string): void {
-			if (!focused?.handleInput) throw new Error("Expected a focused input component");
-			focused.handleInput(data);
+		press: (...keys: string[]) => {
+			for (const key of keys) term.press(key);
 		},
+		composerFocused: () => ctx.shell.focused() === ctx.composer.field,
 		async connect(clientId: string): Promise<Client> {
 			const entryFile = fs.readdirSync(tmpDir).find(f => f.endsWith(".json"));
 			if (!entryFile) throw new Error("no registry entry");
@@ -202,9 +164,9 @@ describe("TUI dialogs mirrored to rpc.serve clients", () => {
 	it("without rpc.serve the ask stays a TUI-only dialog", async () => {
 		const h = await makeHarness({ serving: false });
 		const pending = h.controller.showAskDialog([question]);
-		h.handleInput("\r");
+		h.press("enter");
 		expect(await pending).toMatchObject({ kind: "submit", results: [{ id: "db", selectedOptions: ["Postgres"] }] });
-		expect(h.getFocused()).toBe(h.editor);
+		expect(h.composerFocused()).toBe(true);
 	});
 
 	it("a web answer to the rich ask wins and closes the TUI dialog", async () => {
@@ -222,7 +184,7 @@ describe("TUI dialogs mirrored to rpc.serve clients", () => {
 		});
 
 		expect(await pending).toMatchObject({ kind: "submit", results: [{ id: "db", selectedOptions: ["SQLite"] }] });
-		expect(h.getFocused()).toBe(h.editor);
+		expect(h.composerFocused()).toBe(true);
 	});
 
 	it("a TUI answer wins and the web client gets a cancel", async () => {
@@ -232,7 +194,7 @@ describe("TUI dialogs mirrored to rpc.serve clients", () => {
 
 		const pending = h.controller.showAskDialog([question]);
 		const ask = await web.waitFor(isUi("ask"));
-		h.handleInput("\r");
+		h.press("enter");
 
 		expect(await pending).toMatchObject({ kind: "submit", results: [{ id: "db", selectedOptions: ["Postgres"] }] });
 		await web.waitFor(isCancel(ask.id));
@@ -259,7 +221,7 @@ describe("TUI dialogs mirrored to rpc.serve clients", () => {
 		web.send({ type: "extension_ui_response", id: select.id, value: "Postgres" });
 
 		expect(await pending).toMatchObject({ kind: "submit", results: [{ id: "db", selectedOptions: ["Postgres"] }] });
-		expect(h.getFocused()).toBe(h.editor);
+		expect(h.composerFocused()).toBe(true);
 	});
 
 	it("mirrors confirm: a web answer wins", async () => {
@@ -271,7 +233,7 @@ describe("TUI dialogs mirrored to rpc.serve clients", () => {
 		web.send({ type: "extension_ui_response", id: confirm.id, confirmed: true });
 
 		expect(await pending).toBe(true);
-		expect(h.getFocused()).toBe(h.editor);
+		expect(h.composerFocused()).toBe(true);
 	});
 
 	const formHtml =
@@ -279,27 +241,17 @@ describe("TUI dialogs mirrored to rpc.serve clients", () => {
 		'<label><input type="radio" name="db" value="sqlite"> SQLite</label>' +
 		'<input type="hidden" name="ticket" value="T-1"></form>';
 
-	it("mirrors an opted-in client's form as one parsed form; a web answer wins and closes the TUI dialog", async () => {
+	it("mirrors the form whole to an attached client; a web answer wins and closes the TUI dialog", async () => {
 		const h = await makeHarness({ serving: true });
 		const web = await h.connect("web-a");
-		expect((await web.request({ id: "opt-in", type: "set_form_dialog", enabled: true })).success).toBe(true);
 
 		const pending = h.controller.showFormDialog(formHtml);
 		const request = await web.waitFor(isUi("form"));
-		expect(request.form).toEqual(parseHtmlForm(formHtml));
+		expect(request.html).toBe(formHtml);
 		expect(web.frames.some(isUi("select"))).toBe(false);
-		web.send({ type: "extension_ui_response", id: request.id, formData: { db: "sqlite" } });
+		web.send({ type: "extension_ui_response", id: request.id, data: { ticket: "T-1", db: "sqlite" } });
 
 		expect(await pending).toEqual({ data: { ticket: "T-1", db: "sqlite" } });
-		expect(h.getFocused()).toBe(h.editor);
-	});
-
-	it("answers a form field by field when the attached client did not opt in", async () => {
-		const h = await makeHarness({ serving: true });
-		const web = await h.connect("plain");
-
-		void h.controller.showFormDialog(formHtml);
-		await web.waitFor(isUi("select"));
-		expect(web.frames.some(isUi("form"))).toBe(false);
+		expect(h.composerFocused()).toBe(true);
 	});
 });

@@ -6,8 +6,8 @@
  */
 import { ThinkingLevel } from "@oh-my-pi/pi-agent-core";
 import type { Model } from "@oh-my-pi/pi-ai";
-import { resolveRoleAssignments } from "@oh-my-pi/pi-tui/overlays/model-browser";
-import { AUTO_THINKING, concreteThinkingLevel, parseConfiguredThinkingLevel } from "@oh-my-pi/pi-tui/thinking";
+import { resolveRoleAssignments } from "../view-model/overlays/model-browser";
+import { AUTO_THINKING, concreteThinkingLevel, parseConfiguredThinkingLevel } from "../../thinking/levels";
 import {
 	getModelMatchPreferences,
 	resolveModelRoleValue,

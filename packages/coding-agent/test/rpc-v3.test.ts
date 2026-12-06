@@ -11,7 +11,6 @@ import type { AgentSessionEvent } from "../src/session/agent-session-events";
 
 interface StubSession {
 	readonly sessionManager: SessionManager;
-	obfuscator?: { hasSecrets(): boolean; deobfuscate(text: string): string };
 	readonly agent: {
 		state: {
 			streamMessage: AgentMessage | null;
@@ -74,7 +73,6 @@ function createStubSession(sessionManager: SessionManager): StubSession {
 
 	return {
 		sessionManager,
-		obfuscator: undefined,
 		agent: {
 			state: {
 				get streamMessage(): AgentMessage | null {
@@ -1453,79 +1451,14 @@ describe("RPC protocol v3", () => {
 		expect(text).toBe("FRAMES of");
 	});
 
-	test("secrets are restored in block_end, msg_end, entry and history", async () => {
-		harness.session.obfuscator = {
-			hasSecrets: () => true,
-			deobfuscate: text => text.replaceAll("#S#", "hunter2"),
-		};
-		await harness.sendCommand({ type: "negotiate_protocol", protocolVersion: 3 });
-		const msg = assistant([
-			{ type: "text", text: "pw #S#" },
-			{ type: "toolCall", id: "t1", name: "bash", arguments: { command: "echo #S#" } },
-		]);
-		harness.session.emit({ type: "message_start", message: msg });
-		harness.session.emit({
-			type: "message_update",
-			message: msg,
-			assistantMessageEvent: { type: "text_end", contentIndex: 0, content: "pw #S#", partial: msg },
-		} as AgentSessionEvent);
-		harness.session.emit({ type: "message_end", message: msg });
-		harness.sessionManager.appendMessage(msg);
-		const entry = await harness.waitForFrame(f => f.type === "entry");
-		const frames = harness.readFrames();
-		const start = frames.find(f => f.type === "msg_start") as { message: AssistantMessage };
-		const blockEnd = frames.find(f => f.type === "block_end") as { content: unknown };
-		const end = frames.find(f => f.type === "msg_end") as { sid: number; message: AssistantMessage };
-		const saved = (entry.entry as { message: AssistantMessage }).message;
-		expect(start.message.content).toEqual([]);
-		expect(end.message.content).toEqual(saved.content);
-		expect(blockEnd.content).toEqual({ type: "text", text: "pw hunter2" });
-		expect(saved.content[1]).toMatchObject({ arguments: { command: "echo hunter2" } });
-		expect(entry.sid).toBe(end.sid as number);
-
-		harness.sessionManager.appendCompaction("sum #S#", "short #S#", harness.sessionManager.getLeafId()!, 1);
-		const res = await harness.sendCommand({ type: "history" });
-		const entries = (res.data as { entries: Array<Record<string, unknown>> }).entries;
-		expect((entries[0].message as AssistantMessage).content[0]).toEqual({ type: "text", text: "pw hunter2" });
-		expect(entries[1]).toMatchObject({ type: "compaction", summary: "sum hunter2", shortSummary: "short hunter2" });
-		// The persisted form keeps placeholders.
-		const stored = harness.sessionManager.getBranch()[0] as { message: AssistantMessage };
-		expect(stored.message.content[0]).toEqual({ type: "text", text: "pw #S#" });
-	});
-
-	test("history and entry carry secrets flag only when a secret was restored", async () => {
-		harness.session.obfuscator = {
-			hasSecrets: () => true,
-			deobfuscate: text => text.replaceAll("#S#", "hunter2"),
-		};
-		await harness.sendCommand({ type: "negotiate_protocol", protocolVersion: 3 });
-		const flagOf = (res: { data?: unknown }): unknown =>
-			res.data && typeof res.data === "object" && "secrets" in res.data ? res.data.secrets : undefined;
-		harness.sessionManager.appendMessage(assistant([{ type: "text", text: "plain" }]));
-		const plainEntry = await harness.waitForFrame(f => f.type === "entry");
-		expect(plainEntry.secrets).toBeUndefined();
-		const plainHistory = await harness.sendCommand({ type: "history" });
-		expect(flagOf(plainHistory)).toBeUndefined();
-
-		harness.readFrames();
-		harness.sessionManager.appendMessage(assistant([{ type: "text", text: "pw #S#" }]));
-		const secretEntry = await harness.waitForFrame(f => f.type === "entry" && f.secrets === true);
-		expect(secretEntry.secrets).toBe(true);
-		const secretHistory = await harness.sendCommand({ type: "history" });
-		expect(flagOf(secretHistory)).toBe(true);
-		// A page that excludes the secret entry is not flagged.
-		const older = await harness.sendCommand({ type: "history", before: harness.sessionManager.getLeafId()! });
-		expect(flagOf(older)).toBeUndefined();
-	});
-
 	test("agent_end and turn_end carry no message payloads on v3", async () => {
 		await harness.sendCommand({ type: "negotiate_protocol", protocolVersion: 3 });
 		const msg = assistant([{ type: "text", text: "x" }]);
 		harness.session.emit({ type: "turn_end", message: msg, toolResults: [] });
-		harness.session.emit({ type: "agent_end", messages: [msg], isTerminal: true });
+		harness.session.emit({ type: "agent_end", messages: [msg] });
 		await harness.waitForFrame(f => f.type === "agent_end");
 		const frames = harness.readFrames().filter(f => f.type === "agent_end" || f.type === "turn_end");
-		expect(frames).toEqual([{ type: "turn_end" }, { type: "agent_end", isTerminal: true }]);
+		expect(frames).toEqual([{ type: "turn_end" }, { type: "agent_end", isTerminal: true, yielded: true }]);
 	});
 
 	test("non-job tool updates after tool_execution_end are dropped", async () => {

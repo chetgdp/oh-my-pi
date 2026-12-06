@@ -75,7 +75,6 @@ describe("served session registry republishing", () => {
 			sessionManager,
 			shutdown: async () => {},
 			planModeEnabled: false,
-			planModePaused: false,
 			planModePlanFilePath: undefined,
 			enterPlanMode: () => {},
 			exitPlanMode: () => {},

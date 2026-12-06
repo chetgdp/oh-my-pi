@@ -1,10 +1,10 @@
 import { logger } from "@oh-my-pi/pi-utils";
 import type { ImageContent } from "@oh-my-pi/pi-ai";
-import type { AgentProgress } from "@oh-my-pi/pi-tui/tools/task";
+import type { AgentProgress } from "../../task/task-details";
 import type { AgentRegistryFrame, AgentRosterEntry } from "@oh-my-pi/pi-wire";
-import { progressMetrics } from "@oh-my-pi/pi-tui/overlays/agent-hub-projection";
-import type { AgentMetricsSummary } from "@oh-my-pi/pi-tui/overlays/agent-hub-types";
-import type { ObservableSession } from "@oh-my-pi/pi-tui/overlays/session-observer-registry";
+import { progressMetrics } from "../view-model/overlays/agent-hub-projection";
+import type { AgentMetricsSummary } from "../../registry/agent-hub-types";
+import type { ObservableSession } from "../../task/session-observer-registry";
 import { IrcBus } from "../../irc/bus";
 import { AgentLifecycleManager } from "../../registry/agent-lifecycle";
 import { type AgentRef, AgentRegistry, MAIN_AGENT_ID, type RegistryEvent } from "../../registry/agent-registry";

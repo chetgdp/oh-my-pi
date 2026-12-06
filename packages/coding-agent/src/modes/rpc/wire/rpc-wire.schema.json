@@ -153,17 +153,6 @@
 				"clientOmit": []
 			},
 			{
-				"name": "shutdown",
-				"doc": "Request graceful shutdown of the serving process at the next settled boundary, as an extension's `pi.shutdown()` does.",
-				"params": null,
-				"result": null,
-				"nullable": false,
-				"unwrap": null,
-				"timeoutMs": null,
-				"completion": null,
-				"clientOmit": []
-			},
-			{
 				"name": "open_session",
 				"doc": "Open a session, or start it when none exists: with `sessionDir` alone, the newest non-empty session in that directory; with `sessionId` (a lowercase UUID), the session carrying it, looked up as `switch_session` does (only in `sessionDir` when given), else a fresh session under that id. Give provider and modelId together to override the saved model; otherwise an unavailable saved model fails the request.",
 				"params": "OpenSessionParams",
@@ -434,50 +423,6 @@
 				"doc": "Select a model by provider and id.",
 				"params": "SetModelParams",
 				"result": "ModelInfo",
-				"nullable": false,
-				"unwrap": null,
-				"timeoutMs": null,
-				"completion": null,
-				"clientOmit": []
-			},
-			{
-				"name": "get_model_roles",
-				"doc": "List model roles with their configured and resolved models.",
-				"params": null,
-				"result": "RpcModelRolesResult",
-				"nullable": false,
-				"unwrap": null,
-				"timeoutMs": null,
-				"completion": null,
-				"clientOmit": []
-			},
-			{
-				"name": "set_model_role",
-				"doc": "Assign a model selector to a role; `null` clears it.",
-				"params": "SetModelRoleParams",
-				"result": "RpcModelRole",
-				"nullable": false,
-				"unwrap": null,
-				"timeoutMs": null,
-				"completion": null,
-				"clientOmit": []
-			},
-			{
-				"name": "get_agents",
-				"doc": "List task agents with their model assignments.",
-				"params": null,
-				"result": "RpcAgentsResult",
-				"nullable": false,
-				"unwrap": null,
-				"timeoutMs": null,
-				"completion": null,
-				"clientOmit": []
-			},
-			{
-				"name": "set_agent_model",
-				"doc": "Override a task agent's model selector; `null` clears the override.",
-				"params": "SetAgentModelParams",
-				"result": "RpcAgentInfo",
 				"nullable": false,
 				"unwrap": null,
 				"timeoutMs": null,
@@ -2503,176 +2448,6 @@
 				"project"
 			],
 			"type": "string"
-		},
-		"RpcResolvedModel": {
-			"type": "object",
-			"properties": {
-				"provider": {
-					"type": "string"
-				},
-				"id": {
-					"type": "string"
-				},
-				"name": {
-					"type": "string"
-				},
-				"thinkingLevel": {
-					"$ref": "#/$defs/ThinkingLevel"
-				}
-			},
-			"required": [
-				"provider",
-				"id",
-				"name"
-			],
-			"description": "Concrete model a role or agent resolves to right now."
-		},
-		"RpcModelRole": {
-			"type": "object",
-			"properties": {
-				"id": {
-					"type": "string"
-				},
-				"name": {
-					"type": "string",
-					"description": "Human label (e.g. `Fast` for smol); custom roles use the id."
-				},
-				"section": {
-					"enum": [
-						"chat",
-						"kind"
-					],
-					"type": "string"
-				},
-				"source": {
-					"enum": [
-						"global",
-						"project",
-						"fallback",
-						"active",
-						"unset"
-					],
-					"type": "string",
-					"description": "Where the effective value comes from: `fallback` inherits from `fallbackFrom`; `active` is the default role tracking the session model."
-				},
-				"eligible": {
-					"type": "array",
-					"items": {
-						"type": "string"
-					},
-					"description": "provider/id keys of models eligible for this role."
-				},
-				"configured": {
-					"type": "string",
-					"description": "Configured selector as stored in settings (may carry `:level`)."
-				},
-				"fallbackFrom": {
-					"type": "string"
-				},
-				"resolved": {
-					"$ref": "#/$defs/RpcResolvedModel"
-				},
-				"warning": {
-					"type": "string"
-				}
-			},
-			"required": [
-				"id",
-				"name",
-				"section",
-				"source",
-				"eligible"
-			]
-		},
-		"RpcModelRolesResult": {
-			"type": "object",
-			"properties": {
-				"storage": {
-					"enum": [
-						"global",
-						"project"
-					],
-					"type": "string"
-				},
-				"roles": {
-					"type": "array",
-					"items": {
-						"$ref": "#/$defs/RpcModelRole"
-					}
-				}
-			},
-			"required": [
-				"storage",
-				"roles"
-			]
-		},
-		"RpcAgentInfo": {
-			"type": "object",
-			"properties": {
-				"name": {
-					"type": "string"
-				},
-				"description": {
-					"type": "string"
-				},
-				"source": {
-					"type": "string"
-				},
-				"patterns": {
-					"type": "array",
-					"items": {
-						"type": "string"
-					},
-					"description": "Effective selector patterns after override/declared/parent-fallback precedence."
-				},
-				"disabled": {
-					"type": "boolean"
-				},
-				"declaredModel": {
-					"type": "array",
-					"items": {
-						"type": "string"
-					},
-					"description": "Selectors declared in agent frontmatter, in priority order."
-				},
-				"declaredThinkingLevel": {
-					"type": "string"
-				},
-				"override": {
-					"description": "Value in `task.agentModelOverrides`, if any: a selector or selector list."
-				},
-				"role": {
-					"type": "string"
-				},
-				"resolved": {
-					"$ref": "#/$defs/RpcResolvedModel"
-				}
-			},
-			"required": [
-				"name",
-				"description",
-				"source",
-				"patterns",
-				"disabled"
-			]
-		},
-		"RpcAgentsResult": {
-			"type": "object",
-			"properties": {
-				"defaultAgent": {
-					"type": "string"
-				},
-				"agents": {
-					"type": "array",
-					"items": {
-						"$ref": "#/$defs/RpcAgentInfo"
-					}
-				}
-			},
-			"required": [
-				"defaultAgent",
-				"agents"
-			]
 		},
 		"SubagentStatus": {
 			"enum": [
@@ -5696,14 +5471,6 @@
 				},
 				"thinkingLevel": {
 					"$ref": "#/$defs/ThinkingLevel"
-				},
-				"modelRoles": {
-					"type": "boolean",
-					"description": "`true` when model roles changed; refetch `get_model_roles`."
-				},
-				"agents": {
-					"type": "boolean",
-					"description": "`true` when agent model overrides changed; refetch `get_agents`."
 				}
 			},
 			"required": [
@@ -7480,60 +7247,12 @@
 				},
 				"role": {
 					"type": "string",
-					"description": "Model role the switch records (a quick-role pick passes its role); default `default`."
-				},
-				"persist": {
-					"type": "boolean",
-					"description": "Persist the selection to settings for the role."
+					"description": "Model role the switch records (a quick-role pick passes its role); default `default`. Nothing is persisted."
 				}
 			},
 			"required": [
 				"provider",
 				"modelId"
-			]
-		},
-		"SetModelRoleParams": {
-			"type": "object",
-			"properties": {
-				"role": {
-					"type": "string"
-				},
-				"selector": {
-					"anyOf": [
-						{
-							"type": "string"
-						},
-						{
-							"type": "null"
-						}
-					]
-				}
-			},
-			"required": [
-				"role",
-				"selector"
-			]
-		},
-		"SetAgentModelParams": {
-			"type": "object",
-			"properties": {
-				"agent": {
-					"type": "string"
-				},
-				"selector": {
-					"anyOf": [
-						{
-							"type": "string"
-						},
-						{
-							"type": "null"
-						}
-					]
-				}
-			},
-			"required": [
-				"agent",
-				"selector"
 			]
 		},
 		"GetAvailableModelsResult": {

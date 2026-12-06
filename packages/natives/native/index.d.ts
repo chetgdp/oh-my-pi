@@ -4259,6 +4259,15 @@ export declare function readTextFromClipboard(): Promise<string | undefined | nu
 /** waitpid for a direct child (also one inherited across execReplace). */
 export declare function reapChild(pid: number): Promise<RawExit>
 
+/**
+ * Case-insensitive regex search over `texts`.
+ *
+ * Returns flat `[index, utf16Offset, ...]` pairs, one per matching text, in
+ * input order; the offset is the first match start in UTF-16 code units so
+ * JS can `slice` around it.
+ */
+export declare function regexSearchTexts(pattern: string, texts: Array<string>): Uint32Array
+
 /** Render HTML as Markdown or plain text on a worker thread. */
 export declare function renderHtml(html: string, options?: RenderHtmlOptions | undefined | null): Promise<string>
 
@@ -4277,15 +4286,6 @@ export interface RenderHtmlOptions {
   /** Absolute URL used to resolve relative links. */
   baseUrl?: string
 }
-
-/**
- * Case-insensitive regex search over `texts`.
- *
- * Returns flat `[index, utf16Offset, ...]` pairs, one per matching text, in
- * input order; the offset is the first match start in UTF-16 code units so
- * JS can `slice` around it.
- */
-export declare function regexSearchTexts(pattern: string, texts: Array<string>): Uint32Array
 
 /**
  * Render Mermaid diagram text (flowchart, state, sequence, class, ER, or

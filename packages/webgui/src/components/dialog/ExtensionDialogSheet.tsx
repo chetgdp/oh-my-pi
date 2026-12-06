@@ -1,6 +1,7 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { X } from "lucide-react";
 import type { RpcExtensionUIResponse } from "@oh-my-pi/pi-coding-agent/modes/rpc/rpc-types";
+import { parseHtmlForm } from "@oh-my-pi/pi-coding-agent/tools/html-form/parse";
 import type { PendingDialog } from "../../lib/session-store";
 import { browserWindow } from "../../lib/dom";
 import { AskDialog } from "./AskDialog";
@@ -38,6 +39,8 @@ export function ExtensionDialogSheet({
 	docked = false,
 }: ExtensionDialogSheetProps): ReactNode {
 	const [text, setText] = useState("");
+	const formHtml = dialog?.method === "form" ? dialog.html : undefined;
+	const form = useMemo(() => (formHtml === undefined ? undefined : parseHtmlForm(formHtml)), [formHtml]);
 
 	useEffect(() => {
 		if (!dialog) return;
@@ -60,7 +63,7 @@ export function ExtensionDialogSheet({
 			<FormDialog
 				key={dialog.id}
 				id={dialog.id}
-				form={dialog.form}
+				form={form ?? parseHtmlForm(dialog.html)}
 				queued={queued}
 				onAnswer={onAnswer}
 				onClose={onClose}

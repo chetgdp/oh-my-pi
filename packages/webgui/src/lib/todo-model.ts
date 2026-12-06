@@ -2,12 +2,11 @@
  * Todo data model, status progression, and event extraction helpers.
  */
 
-export type TodoStatus = "pending" | "in_progress" | "completed" | "abandoned" | "blocked";
+export type TodoStatus = "pending" | "in_progress" | "completed" | "abandoned";
 
 export interface TodoItem {
 	content: string;
 	status: TodoStatus;
-	blocker?: string;
 	details?: string;
 	notes?: string[];
 }
@@ -24,12 +23,11 @@ export interface TodoProgress {
 	inProgress: number;
 	pending: number;
 	abandoned: number;
-	blocked: number;
 	percent: number;
 }
 
 export function isTodoStatus(val: unknown): val is TodoStatus {
-	return val === "pending" || val === "in_progress" || val === "completed" || val === "abandoned" || val === "blocked";
+	return val === "pending" || val === "in_progress" || val === "completed" || val === "abandoned";
 }
 
 export function isTodoItem(val: unknown): val is TodoItem {
@@ -104,7 +102,6 @@ export function cloneTodoPhases(phases: readonly TodoPhase[]): TodoPhase[] {
 		tasks: phase.tasks.map(task => ({
 			content: task.content,
 			status: task.status,
-			...(task.blocker !== undefined ? { blocker: task.blocker } : {}),
 			...(task.details !== undefined ? { details: task.details } : {}),
 			...(task.notes !== undefined ? { notes: [...task.notes] } : {}),
 		})),
@@ -118,8 +115,6 @@ export function countTodoProgress(phases: readonly TodoPhase[] = []): TodoProgre
 	let inProgress = 0;
 	let pending = 0;
 	let abandoned = 0;
-	let blocked = 0;
-
 	for (const phase of phases) {
 		for (const task of phase.tasks) {
 			total++;
@@ -138,21 +133,17 @@ export function countTodoProgress(phases: readonly TodoPhase[] = []): TodoProgre
 				case "pending":
 					pending++;
 					break;
-				case "blocked":
-					blocked++;
-					break;
 			}
 		}
 	}
 
 	const percent = total > 0 ? Math.round((closed / total) * 100) : 0;
-	return { closed, total, completed, inProgress, pending, abandoned, blocked, percent };
+	return { closed, total, completed, inProgress, pending, abandoned, percent };
 }
 
 /**
  * Cycle item status through the canonical sequence:
  * pending -> in_progress -> completed -> abandoned -> pending.
- * Blocked tasks advance to in_progress when cycled.
  */
 export function cycleTaskStatus(status: TodoStatus): TodoStatus {
 	switch (status) {
@@ -164,8 +155,6 @@ export function cycleTaskStatus(status: TodoStatus): TodoStatus {
 			return "abandoned";
 		case "abandoned":
 			return "pending";
-		case "blocked":
-			return "in_progress";
 		default:
 			return "pending";
 	}

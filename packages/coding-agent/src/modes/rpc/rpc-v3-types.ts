@@ -21,7 +21,7 @@ export type RpcV3Event =
 	| { type: "delta"; sid: number; block: number; text: string } // new text only, text/thinking blocks
 	| { type: "block_end"; sid: number; block: number; content: unknown } // final content block (toolCall carries arguments whole)
 	| { type: "msg_end"; sid: number; message: AgentMessage } // final message; row frozen until its entry arrives; error/aborted rows survive agent_end until the next msg_start or reload
-	| { type: "entry"; entry: SessionEntry; sid?: number; secrets?: true } // a saved entry appended to the current branch; sid set when it is the saved form of a streamed message; secrets = entry carries restored secret values, do not persist
+	| { type: "entry"; entry: SessionEntry; sid?: number } // a saved entry appended to the current branch; sid set when it is the saved form of a streamed message
 	| { type: "branch"; leafId: string | null } // current branch changed (compaction, switch, resume, dropped failed turn)
 	| { type: "tool_output"; toolCallId: string; text: string; replace?: true; details?: unknown } // new tool output only; replace = text is the whole output, discard what was shown; details = latest live details snapshot (replaces prior)
 	| RpcV3JobUpdate
@@ -109,5 +109,4 @@ export interface RpcV3HistoryResult {
 	hasMore: boolean; // older entries exist (false for after delta responses)
 	live: RpcV3Live[]; // on newest page and after delta responses
 	after?: string; // echoed cursor when returning a delta strictly after it
-	secrets?: true; // entries or live carry restored secret values; clients must not persist this session
 }

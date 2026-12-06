@@ -2174,216 +2174,6 @@ func (v *AgentSource) UnmarshalJSON(data []byte) error {
 	return unknownValue("AgentSource", s)
 }
 
-// Concrete model a role or agent resolves to right now.
-type RpcResolvedModel struct {
-	Provider      string         `json:"provider"`
-	ID            string         `json:"id"`
-	Name          string         `json:"name"`
-	ThinkingLevel *ThinkingLevel `json:"thinkingLevel,omitempty"`
-}
-
-func (v *RpcResolvedModel) UnmarshalJSON(data []byte) error {
-	return decodeWith(data, "RpcResolvedModel", v.decodeFrom)
-}
-
-func (v *RpcResolvedModel) decodeFrom(raw map[string]json.RawMessage) error {
-	var out RpcResolvedModel
-	d := fieldDecoder{raw: raw, owner: "RpcResolvedModel"}
-	d.required("provider", &out.Provider)
-	d.required("id", &out.ID)
-	d.required("name", &out.Name)
-	d.optional("thinkingLevel", &out.ThinkingLevel)
-	if d.err != nil {
-		return d.err
-	}
-	*v = out
-	return nil
-}
-
-type RpcModelRole struct {
-	ID string `json:"id"`
-	// Human label (e.g. `Fast` for smol); custom roles use the id.
-	Name    string              `json:"name"`
-	Section RpcModelRoleSection `json:"section"`
-	// Where the effective value comes from: `fallback` inherits from `fallbackFrom`; `active` is the default role tracking the session model.
-	Source RpcModelRoleSource `json:"source"`
-	// provider/id keys of models eligible for this role.
-	Eligible []string `json:"eligible"`
-	// Configured selector as stored in settings (may carry `:level`).
-	Configured   *string           `json:"configured,omitempty"`
-	FallbackFrom *string           `json:"fallbackFrom,omitempty"`
-	Resolved     *RpcResolvedModel `json:"resolved,omitempty"`
-	Warning      *string           `json:"warning,omitempty"`
-}
-
-func (v *RpcModelRole) UnmarshalJSON(data []byte) error {
-	return decodeWith(data, "RpcModelRole", v.decodeFrom)
-}
-
-func (v *RpcModelRole) decodeFrom(raw map[string]json.RawMessage) error {
-	var out RpcModelRole
-	d := fieldDecoder{raw: raw, owner: "RpcModelRole"}
-	d.required("id", &out.ID)
-	d.required("name", &out.Name)
-	d.required("section", &out.Section)
-	d.required("source", &out.Source)
-	d.required("eligible", &out.Eligible)
-	d.optional("configured", &out.Configured)
-	d.optional("fallbackFrom", &out.FallbackFrom)
-	d.optional("resolved", &out.Resolved)
-	d.optional("warning", &out.Warning)
-	if d.err != nil {
-		return d.err
-	}
-	*v = out
-	return nil
-}
-
-type RpcModelRoleSection string
-
-const (
-	RpcModelRoleSectionChat RpcModelRoleSection = "chat"
-	RpcModelRoleSectionKind RpcModelRoleSection = "kind"
-)
-
-func (v *RpcModelRoleSection) UnmarshalJSON(data []byte) error {
-	s, err := decodeString(data, "RpcModelRoleSection")
-	if err != nil {
-		return err
-	}
-	switch value := RpcModelRoleSection(s); value {
-	case RpcModelRoleSectionChat, RpcModelRoleSectionKind:
-		*v = value
-		return nil
-	}
-	return unknownValue("RpcModelRoleSection", s)
-}
-
-type RpcModelRoleSource string
-
-const (
-	RpcModelRoleSourceGlobal   RpcModelRoleSource = "global"
-	RpcModelRoleSourceProject  RpcModelRoleSource = "project"
-	RpcModelRoleSourceFallback RpcModelRoleSource = "fallback"
-	RpcModelRoleSourceActive   RpcModelRoleSource = "active"
-	RpcModelRoleSourceUnset    RpcModelRoleSource = "unset"
-)
-
-func (v *RpcModelRoleSource) UnmarshalJSON(data []byte) error {
-	s, err := decodeString(data, "RpcModelRoleSource")
-	if err != nil {
-		return err
-	}
-	switch value := RpcModelRoleSource(s); value {
-	case RpcModelRoleSourceGlobal, RpcModelRoleSourceProject, RpcModelRoleSourceFallback, RpcModelRoleSourceActive, RpcModelRoleSourceUnset:
-		*v = value
-		return nil
-	}
-	return unknownValue("RpcModelRoleSource", s)
-}
-
-type RpcModelRolesResult struct {
-	Storage RpcModelRolesResultStorage `json:"storage"`
-	Roles   []RpcModelRole             `json:"roles"`
-}
-
-func (v *RpcModelRolesResult) UnmarshalJSON(data []byte) error {
-	return decodeWith(data, "RpcModelRolesResult", v.decodeFrom)
-}
-
-func (v *RpcModelRolesResult) decodeFrom(raw map[string]json.RawMessage) error {
-	var out RpcModelRolesResult
-	d := fieldDecoder{raw: raw, owner: "RpcModelRolesResult"}
-	d.required("storage", &out.Storage)
-	d.required("roles", &out.Roles)
-	if d.err != nil {
-		return d.err
-	}
-	*v = out
-	return nil
-}
-
-type RpcModelRolesResultStorage string
-
-const (
-	RpcModelRolesResultStorageGlobal  RpcModelRolesResultStorage = "global"
-	RpcModelRolesResultStorageProject RpcModelRolesResultStorage = "project"
-)
-
-func (v *RpcModelRolesResultStorage) UnmarshalJSON(data []byte) error {
-	s, err := decodeString(data, "RpcModelRolesResultStorage")
-	if err != nil {
-		return err
-	}
-	switch value := RpcModelRolesResultStorage(s); value {
-	case RpcModelRolesResultStorageGlobal, RpcModelRolesResultStorageProject:
-		*v = value
-		return nil
-	}
-	return unknownValue("RpcModelRolesResultStorage", s)
-}
-
-type RpcAgentInfo struct {
-	Name        string `json:"name"`
-	Description string `json:"description"`
-	Source      string `json:"source"`
-	// Effective selector patterns after override/declared/parent-fallback precedence.
-	Patterns []string `json:"patterns"`
-	Disabled bool     `json:"disabled"`
-	// Selectors declared in agent frontmatter, in priority order.
-	DeclaredModel         []string `json:"declaredModel,omitempty"`
-	DeclaredThinkingLevel *string  `json:"declaredThinkingLevel,omitempty"`
-	// Value in `task.agentModelOverrides`, if any: a selector or selector list.
-	Override json.RawMessage   `json:"override,omitempty"`
-	Role     *string           `json:"role,omitempty"`
-	Resolved *RpcResolvedModel `json:"resolved,omitempty"`
-}
-
-func (v *RpcAgentInfo) UnmarshalJSON(data []byte) error {
-	return decodeWith(data, "RpcAgentInfo", v.decodeFrom)
-}
-
-func (v *RpcAgentInfo) decodeFrom(raw map[string]json.RawMessage) error {
-	var out RpcAgentInfo
-	d := fieldDecoder{raw: raw, owner: "RpcAgentInfo"}
-	d.required("name", &out.Name)
-	d.required("description", &out.Description)
-	d.required("source", &out.Source)
-	d.required("patterns", &out.Patterns)
-	d.required("disabled", &out.Disabled)
-	d.optional("declaredModel", &out.DeclaredModel)
-	d.optional("declaredThinkingLevel", &out.DeclaredThinkingLevel)
-	d.optional("override", &out.Override)
-	d.optional("role", &out.Role)
-	d.optional("resolved", &out.Resolved)
-	if d.err != nil {
-		return d.err
-	}
-	*v = out
-	return nil
-}
-
-type RpcAgentsResult struct {
-	DefaultAgent string         `json:"defaultAgent"`
-	Agents       []RpcAgentInfo `json:"agents"`
-}
-
-func (v *RpcAgentsResult) UnmarshalJSON(data []byte) error {
-	return decodeWith(data, "RpcAgentsResult", v.decodeFrom)
-}
-
-func (v *RpcAgentsResult) decodeFrom(raw map[string]json.RawMessage) error {
-	var out RpcAgentsResult
-	d := fieldDecoder{raw: raw, owner: "RpcAgentsResult"}
-	d.required("defaultAgent", &out.DefaultAgent)
-	d.required("agents", &out.Agents)
-	if d.err != nil {
-		return d.err
-	}
-	*v = out
-	return nil
-}
-
 type SubagentStatus string
 
 const (
@@ -6049,10 +5839,6 @@ func (v SessionInfoUpdateEvent) MarshalJSON() ([]byte, error) {
 type ConfigUpdateEvent struct {
 	Model         *ModelInfo     `json:"model,omitempty"`
 	ThinkingLevel *ThinkingLevel `json:"thinkingLevel,omitempty"`
-	// `true` when model roles changed; refetch `get_model_roles`.
-	ModelRoles *bool `json:"modelRoles,omitempty"`
-	// `true` when agent model overrides changed; refetch `get_agents`.
-	Agents *bool `json:"agents,omitempty"`
 }
 
 func (v *ConfigUpdateEvent) UnmarshalJSON(data []byte) error {
@@ -6065,8 +5851,6 @@ func (v *ConfigUpdateEvent) decodeFrom(raw map[string]json.RawMessage) error {
 	d.constant("type", "config_update")
 	d.optional("model", &out.Model)
 	d.optional("thinkingLevel", &out.ThinkingLevel)
-	d.optional("modelRoles", &out.ModelRoles)
-	d.optional("agents", &out.Agents)
 	if d.err != nil {
 		return d.err
 	}
@@ -8684,11 +8468,6 @@ func (c Commands) ClearContext(ctx context.Context) (ClearContextResult, error) 
 	return out, err
 }
 
-// Shutdown sends "shutdown": Request graceful shutdown of the serving process at the next settled boundary, as an extension's `pi.shutdown()` does.
-func (c Commands) Shutdown(ctx context.Context) error {
-	return c.call(ctx, "shutdown", nil, 0, nil)
-}
-
 // OpenSessionCommand holds the parameters of "open_session".
 type OpenSessionCommand struct {
 	SessionDir *string `json:"sessionDir,omitempty"`
@@ -8964,56 +8743,14 @@ type SetModelCommand struct {
 	ModelID  string `json:"modelId"`
 	// Thinking level to run the model at, clamped to it; omitted re-applies the session's level.
 	ThinkingLevel *ConfiguredThinkingLevel `json:"thinkingLevel,omitempty"`
-	// Model role the switch records (a quick-role pick passes its role); default `default`.
+	// Model role the switch records (a quick-role pick passes its role); default `default`. Nothing is persisted.
 	Role *string `json:"role,omitempty"`
-	// Persist the selection to settings for the role.
-	Persist *bool `json:"persist,omitempty"`
 }
 
 // SetModel sends "set_model": Select a model by provider and id.
 func (c Commands) SetModel(ctx context.Context, p SetModelCommand) (ModelInfo, error) {
 	var out ModelInfo
 	err := c.call(ctx, "set_model", p, 0, &out)
-	return out, err
-}
-
-// GetModelRoles sends "get_model_roles": List model roles with their configured and resolved models.
-func (c Commands) GetModelRoles(ctx context.Context) (RpcModelRolesResult, error) {
-	var out RpcModelRolesResult
-	err := c.call(ctx, "get_model_roles", nil, 0, &out)
-	return out, err
-}
-
-// SetModelRoleCommand holds the parameters of "set_model_role".
-type SetModelRoleCommand struct {
-	Role     string  `json:"role"`
-	Selector *string `json:"selector"`
-}
-
-// SetModelRole sends "set_model_role": Assign a model selector to a role; `null` clears it.
-func (c Commands) SetModelRole(ctx context.Context, p SetModelRoleCommand) (RpcModelRole, error) {
-	var out RpcModelRole
-	err := c.call(ctx, "set_model_role", p, 0, &out)
-	return out, err
-}
-
-// GetAgents sends "get_agents": List task agents with their model assignments.
-func (c Commands) GetAgents(ctx context.Context) (RpcAgentsResult, error) {
-	var out RpcAgentsResult
-	err := c.call(ctx, "get_agents", nil, 0, &out)
-	return out, err
-}
-
-// SetAgentModelCommand holds the parameters of "set_agent_model".
-type SetAgentModelCommand struct {
-	Agent    string  `json:"agent"`
-	Selector *string `json:"selector"`
-}
-
-// SetAgentModel sends "set_agent_model": Override a task agent's model selector; `null` clears the override.
-func (c Commands) SetAgentModel(ctx context.Context, p SetAgentModelCommand) (RpcAgentInfo, error) {
-	var out RpcAgentInfo
-	err := c.call(ctx, "set_agent_model", p, 0, &out)
 	return out, err
 }
 

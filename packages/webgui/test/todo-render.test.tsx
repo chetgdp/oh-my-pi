@@ -78,8 +78,8 @@ describe("todo renderer", () => {
 			{
 				name: "GUI tmux",
 				tasks: [
-					{ content: "Launch from GUI lands in ompgui session", status: "blocked" },
-					{ content: "Shutdown closes the tmux window", status: "blocked", blocker: "Need tmux hook" },
+					{ content: "Launch from GUI lands in ompgui session", status: "pending" },
+					{ content: "Shutdown closes the tmux window", status: "pending" },
 					{ content: "GUI badge shows in sessions list", status: "pending" },
 				],
 			},
@@ -114,7 +114,7 @@ describe("todo renderer", () => {
 		expect(html).toContain(" └──");
 	});
 
-	it("renders active phase with blocked suffixes and proper tree connectors", () => {
+	it("renders active phase with pending tasks and proper tree connectors", () => {
 		// When Phase 3 is active (e.g. no in_progress, first open is Phase 3 or all open in Phase 3)
 		const phases: TodoPhase[] = [
 			{
@@ -128,9 +128,9 @@ describe("todo renderer", () => {
 			{
 				name: "GUI tmux",
 				tasks: [
-					{ content: "Launch from GUI lands in ompgui session", status: "blocked" },
-					{ content: "Shutdown closes the tmux window", status: "blocked" },
-					{ content: "GUI badge shows in sessions list", status: "blocked" },
+					{ content: "Launch from GUI lands in ompgui session", status: "pending" },
+					{ content: "Shutdown closes the tmux window", status: "pending" },
+					{ content: "GUI badge shows in sessions list", status: "pending" },
 				],
 			},
 		];
@@ -140,7 +140,6 @@ describe("todo renderer", () => {
 		// Active phase is GUI tmux
 		expect(html).toContain("III. GUI tmux · 0/3");
 		expect(html).toContain("Launch from GUI lands in ompgui session");
-		expect(html).toContain("(blocked)");
 		expect(html).toContain("Shutdown closes the tmux window");
 		expect(html).toContain("GUI badge shows in sessions list");
 

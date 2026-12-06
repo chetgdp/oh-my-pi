@@ -321,6 +321,7 @@ describe("InputController keybinding setup", () => {
 				getSessionId: () => "session-1",
 				getLeafId: () => "entry-7",
 				getBranch: () => [{ id: "entry-7" }],
+				setVoiceChannel: vi.fn(),
 			},
 		});
 		return { ...t, handleCompactCommand, queueCompactionMessage };
@@ -432,6 +433,7 @@ describe("InputController keybinding setup", () => {
 			sessionId: "session-1",
 			getSessionId: () => sessionManager.sessionId,
 			getLeafId: () => null,
+			setVoiceChannel: vi.fn(),
 		};
 		const { ctx, editor, handleCompactCommand } = withCompactionQueue({
 			// The user resumes another session while the hook runs.

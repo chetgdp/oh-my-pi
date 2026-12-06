@@ -5,12 +5,12 @@
  * Opening a session a headless host holds takes it over: wait for the host's turn
  * to settle, ask it to shut down, then take the lock. Another TUI is never displaced.
  */
-import { CancellableLoader } from "@oh-my-pi/pi-tui";
-import { theme } from "@oh-my-pi/pi-tui/theme";
+import { signal } from "@oh-my-pi/pi-tui";
 import { logger } from "@oh-my-pi/pi-utils";
 import type { SessionSwitchGuard } from "../../session/agent-session";
 import { readSessionHeaderId } from "../../session/session-loader";
 import type { SessionManager } from "../../session/session-manager";
+import { BorderedLoader } from "../../ui/overlays/panels/bordered-loader";
 import type { InteractiveModeContext } from "../types";
 import { type Frame, HostSocket } from "./rpc-client-socket";
 import {
@@ -457,38 +457,15 @@ async function acquireWithLoader(
 	lock: TuiSessionLock,
 	sessionId: string,
 ): Promise<TakeoverResult> {
-	const loader = new CancellableLoader(
-		ctx.ui,
-		s => theme.fg("accent", s),
-		s => theme.fg("muted", s),
-		"Checking who holds the session… (Esc to stay here)",
-	);
-	// A picker (the fullscreen /resume selector) may still be up while the switch runs;
-	// the loader goes above it so it stays visible and its Esc reaches the loader.
-	const overlay = ctx.ui.hasOverlay() ? ctx.ui.showOverlay(loader, { anchor: "center", width: "90%" }) : undefined;
-	if (!overlay) {
-		ctx.editorContainer.clear();
-		ctx.editorContainer.addChild(loader);
-		ctx.ui.setFocus(loader);
-	}
-	ctx.ui.requestRender();
+	const abort = new AbortController();
+	const message = signal("Checking who holds the session… (Esc to stay here)");
+	const dialog = ctx.showEditorAreaDialog(() => BorderedLoader({ message, onAbort: () => abort.abort() }));
 	try {
 		return await lock.acquire(sessionId, {
-			signal: loader.signal,
-			onPhase: phase => {
-				loader.setMessage(`${phaseMessage(phase)} (Esc to stay here)`);
-				ctx.ui.requestRender();
-			},
+			signal: abort.signal,
+			onPhase: phase => message.set(`${phaseMessage(phase)} (Esc to stay here)`),
 		});
 	} finally {
-		loader.dispose();
-		if (overlay) {
-			overlay.hide();
-		} else {
-			ctx.editorContainer.clear();
-			ctx.editorContainer.addChild(ctx.editor);
-			ctx.ui.setFocus(ctx.editor);
-		}
-		ctx.ui.requestRender();
+		dialog.close();
 	}
 }

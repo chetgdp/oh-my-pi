@@ -1210,7 +1210,6 @@ export interface InteractiveModeContext {
 	getPendingPlanReview(): PlanReviewRequestedEvent | undefined;
 	openPlanReview(options?: { fromExtension?: boolean }): Promise<boolean>;
 	readonly sessionModes: ExtensionSessionModes;
-	readonly planModePaused: boolean;
 	enterPlanMode(options?: {
 		planFilePath?: string;
 		workflow?: "parallel" | "iterative";

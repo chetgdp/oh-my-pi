@@ -10,7 +10,6 @@ const MAX_ENTRIES_PER_SESSION = 200;
 const MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
 const WRITE_THROTTLE_MS = 2000;
 const MAX_SESSION_BYTES = 2 * 1024 * 1024; // 2MB serialized size limit
-const MAX_NO_CACHE_SESSIONS = 500;
 export interface CachedTranscript {
 	leafId: string | null;
 	entries: readonly SessionEntry[];
@@ -21,8 +20,6 @@ export interface CachedTranscript {
 export interface TranscriptIndexPayload {
 	byInstance: Record<string, { sessionId: string; leafId: string | null }>;
 	bySession: Record<string, string | null>;
-	// Session ids whose transcripts carried restored secrets; only ids, never content.
-	noCache: string[];
 	// Last successful save per cached session; drives eviction without loading records.
 	savedAt: Record<string, number>;
 }
@@ -46,12 +43,11 @@ export interface TranscriptCache {
 		instanceId?: string,
 	): void;
 	dropSession(sessionId: string, instanceId?: string): Promise<void>;
-	markNoCache(sessionId: string, instanceId?: string): Promise<void>;
 	flush(): Promise<void>;
 }
 
 function emptyIndex(): TranscriptIndexPayload {
-	return { byInstance: {}, bySession: {}, noCache: [], savedAt: {} };
+	return { byInstance: {}, bySession: {}, savedAt: {} };
 }
 
 function parseIndex(raw: string | null): TranscriptIndexPayload {
@@ -67,7 +63,6 @@ function parseIndex(raw: string | null): TranscriptIndexPayload {
 		return {
 			byInstance: parsed.byInstance && typeof parsed.byInstance === "object" ? parsed.byInstance : {},
 			bySession: parsed.bySession && typeof parsed.bySession === "object" ? parsed.bySession : {},
-			noCache: Array.isArray(parsed.noCache) ? parsed.noCache.filter(id => typeof id === "string") : [],
 			savedAt,
 		};
 	} catch {
@@ -244,7 +239,6 @@ export function createTranscriptCache(options: TranscriptCacheOptions = {}): Tra
 
 		const currentTime = now();
 		for (const [sessionId, { data, instanceId }] of saves) {
-			if (getIndex().noCache.includes(sessionId)) continue;
 			const dropGenBefore = dropGenerations.get(sessionId) ?? 0;
 
 			const totalEntries = data.entries.length;
@@ -310,10 +304,8 @@ export function createTranscriptCache(options: TranscriptCacheOptions = {}): Tra
 			const index = getIndex();
 			if (key.instanceId && index.byInstance[key.instanceId]) {
 				const info = index.byInstance[key.instanceId];
-				if (index.noCache.includes(info.sessionId)) return null;
 				return { sessionId: info.sessionId, leafId: info.leafId };
 			}
-			if (key.sessionId && index.noCache.includes(key.sessionId)) return null;
 			if (key.sessionId && Object.prototype.hasOwnProperty.call(index.bySession, key.sessionId)) {
 				return { sessionId: key.sessionId, leafId: index.bySession[key.sessionId] ?? null };
 			}
@@ -322,7 +314,6 @@ export function createTranscriptCache(options: TranscriptCacheOptions = {}): Tra
 
 		setIndex(mapping: { instanceId?: string; sessionId: string; leafId: string | null }): void {
 			const index = getIndex();
-			if (index.noCache.includes(mapping.sessionId)) return;
 			index.bySession[mapping.sessionId] = mapping.leafId;
 			if (mapping.instanceId) {
 				index.byInstance[mapping.instanceId] = {
@@ -389,7 +380,6 @@ export function createTranscriptCache(options: TranscriptCacheOptions = {}): Tra
 			data: { leafId: string | null; entries: readonly SessionEntry[]; hasMore: boolean },
 			instanceId?: string,
 		): void {
-			if (getIndex().noCache.includes(sessionId)) return;
 			pendingSaves.set(sessionId, { data, instanceId });
 			if (throttleTimer === undefined) {
 				throttleTimer = setTimeout(() => {
@@ -397,19 +387,6 @@ export function createTranscriptCache(options: TranscriptCacheOptions = {}): Tra
 					void flush();
 				}, WRITE_THROTTLE_MS);
 			}
-		},
-
-		async markNoCache(sessionId: string, instanceId?: string): Promise<void> {
-			const index = getIndex();
-			if (!index.noCache.includes(sessionId)) {
-				index.noCache.push(sessionId);
-				// Ids only, but bound the list so localStorage cannot grow without limit.
-				if (index.noCache.length > MAX_NO_CACHE_SESSIONS) {
-					index.noCache.splice(0, index.noCache.length - MAX_NO_CACHE_SESSIONS);
-				}
-				writeIndex(index);
-			}
-			await api.dropSession(sessionId, instanceId);
 		},
 
 		async dropSession(sessionId: string, instanceId?: string): Promise<void> {

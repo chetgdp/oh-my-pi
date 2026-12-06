@@ -379,22 +379,10 @@ export function createSessionStore(client: RpcWebClient, options: SessionStoreOp
 	let cachedSessionId: string | undefined;
 	let cachedLoadPromise: Promise<CachedTranscript | null> | null = null;
 
-	// Sticky per store: a flag seen before get_state names the session must still block the first save.
-	let sawSecrets = false;
-	function noteSecrets(): void {
-		sawSecrets = true;
-		const sid = sessionState?.sessionId ?? cachedSessionId;
-		if (sid) void cache.markNoCache(sid, instanceId);
-	}
-
 	function persistCache(): void {
 		if (!sessionStateResolved || transcript.needsReload || !historyLoaded) return;
 		const sid = sessionState?.sessionId;
 		if (!sid || transcript.entries.length === 0) return;
-		if (sawSecrets) {
-			void cache.markNoCache(sid, instanceId);
-			return;
-		}
 		cache.saveSessionThrottled(
 			sid,
 			{
@@ -1150,7 +1138,6 @@ export function createSessionStore(client: RpcWebClient, options: SessionStoreOp
 		for (;;) {
 			try {
 				const page = await client.history(request);
-				if (page.secrets) noteSecrets();
 				return page;
 			} catch (err) {
 				const limit = request.limit ?? HISTORY_PAGE_LIMIT;
@@ -1374,10 +1361,9 @@ export function createSessionStore(client: RpcWebClient, options: SessionStoreOp
 		persistCache();
 	}
 
-	// The host keeps the rich-ask and rich-form opt-ins per socket, so they are re-sent on every ready.
+	// The host keeps the rich-ask opt-in per socket, so it is re-sent on every ready.
 	const enableAskDialog = (): void => {
 		client.request({ type: "set_ask_dialog", enabled: true }).catch(() => {});
-		client.request({ type: "set_form_dialog", enabled: true }).catch(() => {});
 	};
 	let initialLoaded = false;
 	if (client.state === "ready") {
@@ -1549,8 +1535,7 @@ export function createSessionStore(client: RpcWebClient, options: SessionStoreOp
 				historyLoaded = false;
 				triggerReload();
 			} else if (frame.type === "entry") {
-				if (event.type === "entry" && event.secrets) noteSecrets();
-				else persistCache();
+				persistCache();
 			}
 		} else {
 			transcript = applyTranscriptEvent(transcript, event);

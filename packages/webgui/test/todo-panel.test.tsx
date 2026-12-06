@@ -34,7 +34,7 @@ describe("TodoPanel component", () => {
 				tasks: [
 					{ content: "Write tests", status: "pending" },
 					{ content: "Performance bench", status: "abandoned" },
-					{ content: "Deploy", status: "blocked", blocker: "Needs credentials" },
+					{ content: "Deploy", status: "pending", details: "Needs credentials" },
 				],
 			},
 		];
@@ -58,7 +58,6 @@ describe("TodoPanel component", () => {
 		expect(html).toContain("td-task-row--in_progress");
 		expect(html).toContain("td-task-row--pending");
 		expect(html).toContain("td-task-row--abandoned");
-		expect(html).toContain("td-task-row--blocked");
 
 		// Summary: 2 closed (1 completed + 1 abandoned) of 5 total = 40%
 		expect(html).toContain("2 of 5 tasks closed");

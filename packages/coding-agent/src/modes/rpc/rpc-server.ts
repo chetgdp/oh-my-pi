@@ -102,7 +102,6 @@ import { MAX_RPC_FRAME_BYTES, MAX_RPC_REASSEMBLED_BYTES, RpcFrameEncoder } from 
 import { readRpcInputFrames } from "./rpc-input";
 import { pageRpcMessages, RPC_MESSAGES_PAGE_BUSY_ERROR, RpcMessagesPageError } from "./rpc-messages";
 import { RpcBtwController } from "./rpc-btw";
-import { RpcOutputWriter } from "./rpc-output";
 import { RpcGoalController } from "./rpc-goal";
 import { DEFAULT_MODEL_PICKER_LIMIT, RpcModelPicker } from "./rpc-model-picker";
 import { RpcDictationBridge, type RpcDictationControllerFactory } from "./rpc-dictation";
@@ -426,17 +425,6 @@ export class RpcPendingExtensionRequests extends Map<string, PendingExtensionReq
 		}
 	}
 }
-
-type RpcOutput = (
-	obj:
-		| RpcServerResponse
-		| RpcExtensionUIRequest
-		| RpcHostToolCallRequest
-		| RpcHostToolCancelRequest
-		| RpcHostUriRequest
-		| RpcHostUriCancelRequest
-		| object,
-) => void;
 
 /** A session-changing command, with `switch_session` resolved to the file it opens. */
 export type RpcSessionChangeCommand =
@@ -1212,7 +1200,7 @@ export async function openRpcSession(
 		let claim: RpcSessionClaim | undefined;
 		if (sessionGuard && resume) {
 			const targetId = await readSessionHeaderId(resume);
-			if (!targetId || targetId !== session.sessionId) {
+			if (!targetId || targetId !== session.sessionManager.getSessionId()) {
 				const claimResult = await sessionGuard.claim(resume);
 				if (!claimResult.ok) {
 					if (!claimResult.holder) {
@@ -1221,7 +1209,7 @@ export async function openRpcSession(
 					return {
 						cancelled: true,
 						resumed: false,
-						sessionId: session.sessionId,
+						sessionId: session.sessionManager.getSessionId(),
 						sessionFile: session.sessionFile,
 						movedTo: claimResult.holder,
 					};
@@ -1366,6 +1354,214 @@ function shouldEmitRpcTitles(): boolean {
 	if (!raw) return false;
 	const normalized = raw.trim().toLowerCase();
 	return normalized === "1" || normalized === "true" || normalized === "yes" || normalized === "on";
+}
+
+/**
+ * Extension UI context that uses the RPC protocol.
+ */
+export class RpcExtensionUIContext implements ExtensionUIContext {
+	readonly supportsEditor = true;
+	/** Set by `set_ask_dialog`; extension ask dialogs use select/editor until the host opts in. */
+	askDialogEnabled = false;
+
+	readonly #maxFrameBytes: () => number;
+	readonly #emitTitles: boolean;
+
+	/**
+	 * `maxFrameBytes`: largest intact frame the connection carries (form dialog payload cap);
+	 * `emitTitles`: forward `setTitle` (default: `PI_RPC_EMIT_TITLE`).
+	 */
+	constructor(
+		protected readonly pendingRequests: Map<string, PendingExtensionRequest>,
+		protected readonly output: RpcOutput,
+		options: { maxFrameBytes?: () => number; emitTitles?: boolean } = {},
+	) {
+		this.#maxFrameBytes = options.maxFrameBytes ?? (() => MAX_RPC_FRAME_BYTES - 1);
+		this.#emitTitles = options.emitTitles ?? shouldEmitRpcTitles();
+	}
+
+	get askDialog(): ExtensionUIContext["askDialog"] {
+		if (!this.askDialogEnabled) return undefined;
+		return (questions, dialogOptions) =>
+			requestRpcAskDialog(this.pendingRequests, this.output, questions, dialogOptions);
+	}
+
+	get formDialog(): ExtensionUIContext["formDialog"] {
+		return (html, dialogOptions) =>
+			requestRpcFormDialog(this.pendingRequests, this.output, this.#maxFrameBytes(), html, dialogOptions);
+	}
+
+	select(
+		title: string,
+		options: ExtensionUISelectItem[],
+		dialogOptions?: ExtensionUIDialogOptions,
+	): Promise<string | undefined> {
+		return requestRpcSelect(this.pendingRequests, this.output, title, options, dialogOptions);
+	}
+
+	confirm(title: string, message: string, dialogOptions?: ExtensionUIDialogOptions): Promise<boolean> {
+		return requestRpcDialog(
+			this.pendingRequests,
+			this.output,
+			dialogOptions,
+			false,
+			{ method: "confirm", title, message, timeout: dialogOptions?.timeout },
+			response => {
+				if ("cancelled" in response && response.cancelled) {
+					if (response.timedOut) dialogOptions?.onTimeout?.();
+					return false;
+				}
+				if ("confirmed" in response) return response.confirmed;
+				return false;
+			},
+		);
+	}
+
+	input(title: string, placeholder?: string, dialogOptions?: ExtensionUIDialogOptions): Promise<string | undefined> {
+		return requestRpcInput(this.pendingRequests, this.output, title, placeholder, dialogOptions);
+	}
+
+	onTerminalInput(): () => void {
+		// Raw terminal input not supported in RPC mode
+		return () => {};
+	}
+
+	rerenderMessage(): void {
+		// No transcript is drawn in RPC mode
+	}
+
+	refreshTranscript(): void {
+		// No transcript is drawn in RPC mode
+	}
+
+	getLinkClicksAvailable(): boolean {
+		return false;
+	}
+
+	notify(message: string, type?: "info" | "warning" | "error"): void {
+		// Fire and forget - no response needed
+		this.output({
+			type: "extension_ui_request",
+			id: Snowflake.next() as string,
+			method: "notify",
+			message,
+			notifyType: type,
+		} as RpcExtensionUIRequest);
+	}
+
+	setStatus(key: string, text: string | undefined): void {
+		// Fire and forget - no response needed
+		this.output({
+			type: "extension_ui_request",
+			id: Snowflake.next() as string,
+			method: "setStatus",
+			statusKey: key,
+			statusText: text,
+		} as RpcExtensionUIRequest);
+	}
+
+	setWorkingMessage(_message?: string): void {
+		// Not supported in RPC mode
+	}
+
+	setWidget(key: string, content: unknown, options?: ExtensionWidgetOptions): void {
+		// Only support string arrays in RPC mode - factory functions are ignored
+		if (content === undefined || Array.isArray(content)) {
+			this.output({
+				type: "extension_ui_request",
+				id: Snowflake.next() as string,
+				method: "setWidget",
+				widgetKey: key,
+				widgetLines: content as string[] | undefined,
+				widgetPlacement: options?.placement,
+			} as RpcExtensionUIRequest);
+		}
+		// Component factories are not supported in RPC mode - would need TUI access
+	}
+
+	setFooter(_factory: unknown): void {
+		// Custom footer not supported in RPC mode - requires TUI access
+	}
+
+	setHeader(_factory: unknown): void {
+		// Custom header not supported in RPC mode - requires TUI access
+	}
+
+	setTitle(title: string): void {
+		// Title updates are low-value noise for most RPC hosts; opt in via PI_RPC_EMIT_TITLE=1.
+		if (!this.#emitTitles) return;
+		this.output({
+			type: "extension_ui_request",
+			id: Snowflake.next() as string,
+			method: "setTitle",
+			title,
+		} as RpcExtensionUIRequest);
+	}
+
+	async custom(): Promise<never> {
+		// Custom UI not supported in RPC mode
+		return undefined as never;
+	}
+
+	pasteToEditor(text: string): void {
+		// Paste handling not supported in RPC mode - falls back to setEditorText
+		this.setEditorText(text);
+	}
+
+	setEditorText(text: string): void {
+		// Fire and forget - host can implement editor control
+		this.output({
+			type: "extension_ui_request",
+			id: Snowflake.next() as string,
+			method: "set_editor_text",
+			text,
+		} as RpcExtensionUIRequest);
+	}
+
+	getEditorText(): string {
+		// Synchronous method can't wait for RPC response
+		// Host should track editor state locally if needed
+		return "";
+	}
+
+	async editor(
+		title: string,
+		prefill?: string,
+		dialogOptions?: ExtensionUIDialogOptions,
+		editorOptions?: { promptStyle?: boolean },
+	): Promise<string | undefined> {
+		return requestRpcEditor(this.pendingRequests, this.output, title, prefill, dialogOptions, editorOptions);
+	}
+
+	addAutocompleteProvider(): void {
+		// Autocomplete provider composition is not supported in RPC mode
+	}
+
+	get theme(): ExtensionTheme {
+		return extensionTheme(currentTheme());
+	}
+
+	getAllThemes(): Promise<{ name: string; path: string | undefined }[]> {
+		return Promise.resolve([]);
+	}
+
+	getTheme(_name: string): Promise<ExtensionTheme | undefined> {
+		return Promise.resolve(undefined);
+	}
+
+	setTheme(_theme: string | Theme): Promise<{ success: boolean; error?: string }> {
+		// Theme switching not supported in RPC mode
+		return Promise.resolve({ success: false, error: "Theme switching not supported in RPC mode" });
+	}
+
+	getToolsExpanded() {
+		// Tool expansion not supported in RPC mode - no TUI
+		return false;
+	}
+
+	setToolsExpanded(_expanded: boolean) {
+		// Tool expansion not supported in RPC mode - no TUI
+	}
 }
 
 function isSubagentSubscriptionLevel(value: unknown): value is RpcSubagentSubscriptionLevel {
@@ -2006,213 +2202,10 @@ export function serveRpc(session: AgentSession, transport: RpcTransport, options
 
 	const shutdownState = { requested: false };
 
-	/**
-	 * Extension UI context that uses the RPC protocol.
-	 */
-	class RpcExtensionUIContext implements ExtensionUIContext {
-		readonly supportsEditor = true;
-		/** Set by `set_ask_dialog`; extension ask dialogs use select/editor until the host opts in. */
-		askDialogEnabled = false;
-
-		constructor(
-			private pendingRequests: Map<string, PendingExtensionRequest>,
-			private output: (obj: RpcResponse | RpcExtensionUIRequest | object) => void,
-		) {}
-
-		get askDialog(): ExtensionUIContext["askDialog"] {
-			if (!this.askDialogEnabled) return undefined;
-			return (questions, dialogOptions) =>
-				requestRpcAskDialog(this.pendingRequests, this.output, questions, dialogOptions);
-		}
-
-		get formDialog(): ExtensionUIContext["formDialog"] {
-			return (html, dialogOptions) =>
-				requestRpcFormDialog(
-					this.pendingRequests,
-					this.output,
-					frameEncoder.maxIntactFrameBytes,
-					html,
-					dialogOptions,
-				);
-		}
-
-		select(
-			title: string,
-			options: ExtensionUISelectItem[],
-			dialogOptions?: ExtensionUIDialogOptions,
-		): Promise<string | undefined> {
-			return requestRpcSelect(this.pendingRequests, this.output, title, options, dialogOptions);
-		}
-
-		confirm(title: string, message: string, dialogOptions?: ExtensionUIDialogOptions): Promise<boolean> {
-			return requestRpcDialog(
-				this.pendingRequests,
-				this.output,
-				dialogOptions,
-				false,
-				{ method: "confirm", title, message, timeout: dialogOptions?.timeout },
-				response => {
-					if ("cancelled" in response && response.cancelled) {
-						if (response.timedOut) dialogOptions?.onTimeout?.();
-						return false;
-					}
-					if ("confirmed" in response) return response.confirmed;
-					return false;
-				},
-			);
-		}
-
-		input(
-			title: string,
-			placeholder?: string,
-			dialogOptions?: ExtensionUIDialogOptions,
-		): Promise<string | undefined> {
-			return requestRpcInput(this.pendingRequests, this.output, title, placeholder, dialogOptions);
-		}
-
-		onTerminalInput(): () => void {
-			// Raw terminal input not supported in RPC mode
-			return () => {};
-		}
-
-		rerenderMessage(): void {
-			// No transcript is drawn in RPC mode
-		}
-
-		refreshTranscript(): void {
-			// No transcript is drawn in RPC mode
-		}
-
-		getLinkClicksAvailable(): boolean {
-			return false;
-		}
-
-		notify(message: string, type?: "info" | "warning" | "error"): void {
-			// Fire and forget - no response needed
-			this.output({
-				type: "extension_ui_request",
-				id: Snowflake.next() as string,
-				method: "notify",
-				message,
-				notifyType: type,
-			} as RpcExtensionUIRequest);
-		}
-
-		setStatus(key: string, text: string | undefined): void {
-			// Fire and forget - no response needed
-			this.output({
-				type: "extension_ui_request",
-				id: Snowflake.next() as string,
-				method: "setStatus",
-				statusKey: key,
-				statusText: text,
-			} as RpcExtensionUIRequest);
-		}
-
-		setWorkingMessage(_message?: string): void {
-			// Not supported in RPC mode
-		}
-
-		setWidget(key: string, content: unknown, options?: ExtensionWidgetOptions): void {
-			// Only support string arrays in RPC mode - factory functions are ignored
-			if (content === undefined || Array.isArray(content)) {
-				this.output({
-					type: "extension_ui_request",
-					id: Snowflake.next() as string,
-					method: "setWidget",
-					widgetKey: key,
-					widgetLines: content as string[] | undefined,
-					widgetPlacement: options?.placement,
-				} as RpcExtensionUIRequest);
-			}
-			// Component factories are not supported in RPC mode - would need TUI access
-		}
-
-		setFooter(_factory: unknown): void {
-			// Custom footer not supported in RPC mode - requires TUI access
-		}
-
-		setHeader(_factory: unknown): void {
-			// Custom header not supported in RPC mode - requires TUI access
-		}
-
-		setTitle(title: string): void {
-			// Title updates are low-value noise for most RPC hosts; opt in via PI_RPC_EMIT_TITLE=1.
-			if (!emitRpcTitles) return;
-			this.output({
-				type: "extension_ui_request",
-				id: Snowflake.next() as string,
-				method: "setTitle",
-				title,
-			} as RpcExtensionUIRequest);
-		}
-
-		async custom(): Promise<never> {
-			// Custom UI not supported in RPC mode
-			return undefined as never;
-		}
-
-		pasteToEditor(text: string): void {
-			// Paste handling not supported in RPC mode - falls back to setEditorText
-			this.setEditorText(text);
-		}
-
-		setEditorText(text: string): void {
-			// Fire and forget - host can implement editor control
-			this.output({
-				type: "extension_ui_request",
-				id: Snowflake.next() as string,
-				method: "set_editor_text",
-				text,
-			} as RpcExtensionUIRequest);
-		}
-
-		getEditorText(): string {
-			// Synchronous method can't wait for RPC response
-			// Host should track editor state locally if needed
-			return "";
-		}
-
-		async editor(
-			title: string,
-			prefill?: string,
-			dialogOptions?: ExtensionUIDialogOptions,
-			editorOptions?: { promptStyle?: boolean },
-		): Promise<string | undefined> {
-			return requestRpcEditor(this.pendingRequests, this.output, title, prefill, dialogOptions, editorOptions);
-		}
-
-		addAutocompleteProvider(): void {
-			// Autocomplete provider composition is not supported in RPC mode
-		}
-
-		get theme(): ExtensionTheme {
-			return extensionTheme(currentTheme());
-		}
-
-		getAllThemes(): Promise<{ name: string; path: string | undefined }[]> {
-			return Promise.resolve([]);
-		}
-
-		getTheme(_name: string): Promise<ExtensionTheme | undefined> {
-			return Promise.resolve(undefined);
-		}
-
-		setTheme(_theme: string | Theme): Promise<{ success: boolean; error?: string }> {
-			// Theme switching not supported in RPC mode
-			return Promise.resolve({ success: false, error: "Theme switching not supported in RPC mode" });
-		}
-
-		getToolsExpanded() {
-			// Tool expansion not supported in RPC mode - no TUI
-			return false;
-		}
-
-		setToolsExpanded(_expanded: boolean) {
-			// Tool expansion not supported in RPC mode - no TUI
-		}
-	}
-	const internalUiContext = new RpcExtensionUIContext(pendingExtensionRequests, output);
+	const internalUiContext = new RpcExtensionUIContext(pendingExtensionRequests, output, {
+		maxFrameBytes: () => frameEncoder.maxIntactFrameBytes,
+		emitTitles: emitRpcTitles,
+	});
 	const reportBtwCloseFailure = (btwError: unknown): void => {
 		// The connection ends regardless; report an unsaved side answer instead of skipping teardown.
 		const message = toError(btwError).message;
@@ -2349,48 +2342,52 @@ export function serveRpc(session: AgentSession, transport: RpcTransport, options
 				builtinCommandAborts.add(builtinAbort);
 				let backgroundedBuiltin = false;
 				const builtinOutput: string[] = [];
-				const builtinResult = await executeAcpBuiltinSlashCommand(text, {
-					session,
-					sessionManager: session.sessionManager,
-					settings: session.settings,
-					cwd: session.sessionManager.getCwd(),
-					// Builtins draw bars with the process theme; RPC clients are not terminals and show the escapes as text.
-					output: commandOutput => {
-						const text = Bun.stripANSI(commandOutput);
-						builtinOutput.push(text);
-						output({ type: "command_output", text });
-					},
-					refreshCommands: () => emitAvailableCommandsUpdate(),
-					reloadPlugins: reloadPluginState,
-					mcpManager: options.mcpManager,
-					reconnectMcpServer: options.mcpManager
-						? async (mcpName, selected) => {
-								const manager = options.mcpManager!;
-								const state = await reconnectMcpManagerServer(manager, mcpName, selected);
-								if (state) {
-									// RPC mode wires no tools-changed callback; refresh the
-									// session binding so later prompts see the recovered tools.
-									await session.refreshMCPTools(manager.getTools());
+				const builtinResult = await executeAcpBuiltinSlashCommand(
+					text,
+					{
+						session,
+						sessionManager: session.sessionManager,
+						settings: session.settings,
+						cwd: session.sessionManager.getCwd(),
+						// Builtins draw bars with the process theme; RPC clients are not terminals and show the escapes as text.
+						output: commandOutput => {
+							const text = Bun.stripANSI(commandOutput);
+							builtinOutput.push(text);
+							output({ type: "command_output", text });
+						},
+						refreshCommands: () => emitAvailableCommandsUpdate(),
+						reloadPlugins: reloadPluginState,
+						mcpManager: options.mcpManager,
+						reconnectMcpServer: options.mcpManager
+							? async (mcpName, selected) => {
+									const manager = options.mcpManager!;
+									const state = await reconnectMcpManagerServer(manager, mcpName, selected);
+									if (state) {
+										// RPC mode wires no tools-changed callback; refresh the
+										// session binding so later prompts see the recovered tools.
+										await session.refreshMCPTools(manager.getTools());
+									}
+									return state;
 								}
-								return state;
-							}
-						: undefined,
-					signal: builtinAbort.signal,
-					runCommandInBackground: task => {
-						backgroundedBuiltin = true;
-						shutdownCoordinator.track(task().finally(() => builtinCommandAborts.delete(builtinAbort)));
+							: undefined,
+						signal: builtinAbort.signal,
+						runCommandInBackground: task => {
+							backgroundedBuiltin = true;
+							shutdownCoordinator.track(task().finally(() => builtinCommandAborts.delete(builtinAbort)));
+						},
+						notifyTitleChanged: async () => {
+							output({
+								type: "session_info_update",
+								title: session.sessionName,
+								sessionId: session.sessionManager.getSessionId(),
+							});
+						},
+						notifyConfigChanged: async () => {
+							output({ type: "config_update", model: session.model, thinkingLevel: session.thinkingLevel });
+						},
 					},
-					notifyTitleChanged: async () => {
-						output({
-							type: "session_info_update",
-							title: session.sessionName,
-							sessionId: session.sessionManager.getSessionId(),
-						});
-					},
-					notifyConfigChanged: async () => {
-						output({ type: "config_update", model: session.model, thinkingLevel: session.thinkingLevel });
-					},
-				}, { rpc: true });
+					{ rpc: true },
+				);
 				if (!backgroundedBuiltin) builtinCommandAborts.delete(builtinAbort);
 				if (!(await isCurrent())) return "cancelled";
 				if (builtinResult !== false) {
@@ -2631,7 +2628,12 @@ export function serveRpc(session: AgentSession, transport: RpcTransport, options
 				try {
 					const result = await session.resetSessionContext();
 					if (!result) {
-						return errorResponse(id, "clear_context", new SessionBusyError("clear the context").message, "session_busy");
+						return errorResponse(
+							id,
+							"clear_context",
+							new SessionBusyError("clear the context").message,
+							"session_busy",
+						);
 					}
 					inputGate.commitSessionChange(command);
 					// Clearing can close a paused run without an agent_end for its prompts or settle subscribers.

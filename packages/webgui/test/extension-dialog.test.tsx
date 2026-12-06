@@ -6,7 +6,6 @@ const { createRoot } = await import("react-dom/client");
 const { act } = await import("react");
 const { ExtensionDialogSheet } = await import("../src/components/dialog/ExtensionDialogSheet");
 import { createSessionStore, type SessionStore } from "../src/lib/session-store";
-import { parseHtmlForm } from "@oh-my-pi/pi-tui/html-form/parse";
 import type { RpcConnectionState, RpcSessionEvent, RpcWebClient } from "../src/lib/rpc-client";
 import type {
 	RpcExtensionUIRequest,
@@ -429,11 +428,12 @@ describe("extension UI dialogs", () => {
 			<label>Project name <input type="text" name="title" required></label>
 			<input type="hidden" name="v" value="2">
 		</form>`;
-		// The host sends JSON: block fields are copies, never the same objects as `form.fields`.
-		const formRequest = (id: string, html = HTML): RpcExtensionUIRequest =>
-			JSON.parse(
-				JSON.stringify({ type: "extension_ui_request", id, method: "form", form: parseHtmlForm(html) }),
-			) as RpcExtensionUIRequest;
+		const formRequest = (id: string, html = HTML): RpcExtensionUIRequest => ({
+			type: "extension_ui_request",
+			id,
+			method: "form",
+			html,
+		});
 
 		function choice(h: Harness, label: string): { click(): void; getAttribute(n: string): string | null } {
 			const el = Array.from(h.container.querySelectorAll("[role=radio],[role=checkbox]")).find(
@@ -448,13 +448,9 @@ describe("extension UI dialogs", () => {
 			h.render();
 		}
 
-		test("a form that crossed the wire as JSON renders its fields and submits", () => {
+		test("a raw html form request renders its fields and submits data", () => {
 			const h = setup();
-			const form = parseHtmlForm(HTML);
-			const wire = JSON.parse(JSON.stringify(form)) as typeof form;
-			const firstBlock = wire.sections[0]!.blocks.find(b => b.kind === "field");
-			expect(firstBlock?.kind === "field" && firstBlock.field).not.toBe(wire.fields[0]);
-			emit(h, { type: "extension_ui_request", id: "w1", method: "form", form: wire });
+			emit(h, formRequest("w1"));
 			expect(h.container.querySelectorAll("[role=radio]")).toHaveLength(2);
 			expect(h.container.querySelectorAll("[role=checkbox]")).toHaveLength(3);
 			pick(h, "SQLite");
@@ -463,18 +459,8 @@ describe("extension UI dialogs", () => {
 			h.render();
 			click(h, "Submit");
 			expect(h.client.sent).toEqual([
-				{ type: "extension_ui_response", id: "w1", formData: { v: "2", db: "sqlite", feat: ["api"], title: "x" } },
+				{ type: "extension_ui_response", id: "w1", data: { v: "2", db: "sqlite", feat: ["api"], title: "x" } },
 			]);
-			h.cleanup();
-		});
-
-		test("opt-in is sent on ready and again after reconnect", () => {
-			const h = setup();
-			const optIns = (): unknown[] => h.client.requests.filter(r => r.type === "set_form_dialog");
-			expect(optIns()).toEqual([{ type: "set_form_dialog", enabled: true }]);
-			h.client.setState("reconnecting");
-			h.client.setState("ready");
-			expect(optIns()).toHaveLength(2);
 			h.cleanup();
 		});
 
@@ -503,7 +489,7 @@ describe("extension UI dialogs", () => {
 				{
 					type: "extension_ui_response",
 					id: "f1",
-					formData: { v: "2", db: "pg", feat: ["auth", "ui"], title: "demo" },
+					data: { v: "2", db: "pg", feat: ["auth", "ui"], title: "demo" },
 				},
 			]);
 			expect(h.container.querySelector("[role=dialog]")).toBeNull();
@@ -540,7 +526,7 @@ describe("extension UI dialogs", () => {
 			h.render();
 			expect(choice(h, "Red").getAttribute("aria-checked")).toBe("false");
 			click(h, "Submit");
-			expect(h.client.sent).toEqual([{ type: "extension_ui_response", id: "f3", formData: { color: "green" } }]);
+			expect(h.client.sent).toEqual([{ type: "extension_ui_response", id: "f3", data: { color: "green" } }]);
 			h.cleanup();
 		});
 

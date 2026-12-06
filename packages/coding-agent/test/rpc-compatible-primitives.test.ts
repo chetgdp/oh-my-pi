@@ -343,9 +343,11 @@ describe("RPC Pi-compatible primitives (live server)", () => {
 		expect(await request({ type: "get_state", id: "state-off" })).toMatchObject({ data: { thinkingLevel: "off" } });
 
 		// set_session_name updates the session name reported by get_state.
-		expect(await request({ type: "set_session_name", id: "rename-1", name: "Renamed Workspace" })).toMatchObject(
-			succeeded("rename-1", "set_session_name"),
-		);
+		expect(await request({ type: "set_session_name", id: "rename-1", name: "Renamed Workspace" })).toMatchObject({
+			id: "rename-1",
+			command: "set_session_name",
+			success: true,
+		});
 		expect(await request({ type: "get_state", id: "state-named" })).toMatchObject({
 			data: { sessionName: "Renamed Workspace" },
 		});

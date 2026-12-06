@@ -210,9 +210,6 @@ function createPlanHarness(options: PlanHarnessOptions = {}): TestPlanHarness {
 			isPlanModeEnabled() {
 				return this.enabled;
 			},
-			isPlanModePaused() {
-				return this.paused;
-			},
 			getPlanFilePath() {
 				return this.planFilePath;
 			},

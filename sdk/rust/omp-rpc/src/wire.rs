@@ -2951,72 +2951,6 @@ impl AgentSource {
 	}
 }
 
-/// Concrete model a role or agent resolves to right now.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct RpcResolvedModel {
-	pub provider: String,
-	pub id: String,
-	pub name: String,
-	#[serde(rename = "thinkingLevel", default, skip_serializing_if = "Option::is_none")]
-	pub thinking_level: Option<ThinkingLevel>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct RpcModelRole {
-	pub id: String,
-	/// Human label (e.g. `Fast` for smol); custom roles use the id.
-	pub name: String,
-	pub section: RpcModelRoleSection,
-	/// Where the effective value comes from: `fallback` inherits from `fallbackFrom`; `active` is the default role tracking the session model.
-	pub source: RpcModelRoleSource,
-	/// provider/id keys of models eligible for this role.
-	pub eligible: Vec<String>,
-	/// Configured selector as stored in settings (may carry `:level`).
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub configured: Option<String>,
-	#[serde(rename = "fallbackFrom", default, skip_serializing_if = "Option::is_none")]
-	pub fallback_from: Option<String>,
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub resolved: Option<RpcResolvedModel>,
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub warning: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct RpcModelRolesResult {
-	pub storage: RpcModelRolesResultStorage,
-	pub roles: Vec<RpcModelRole>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct RpcAgentInfo {
-	pub name: String,
-	pub description: String,
-	pub source: String,
-	/// Effective selector patterns after override/declared/parent-fallback precedence.
-	pub patterns: Vec<String>,
-	pub disabled: bool,
-	/// Selectors declared in agent frontmatter, in priority order.
-	#[serde(rename = "declaredModel", default, skip_serializing_if = "Option::is_none")]
-	pub declared_model: Option<Vec<String>>,
-	#[serde(rename = "declaredThinkingLevel", default, skip_serializing_if = "Option::is_none")]
-	pub declared_thinking_level: Option<String>,
-	/// Value in `task.agentModelOverrides`, if any: a selector or selector list.
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub r#override: Option<Value>,
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub role: Option<String>,
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub resolved: Option<RpcResolvedModel>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct RpcAgentsResult {
-	#[serde(rename = "defaultAgent")]
-	pub default_agent: String,
-	pub agents: Vec<RpcAgentInfo>,
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum SubagentStatus {
 	#[serde(rename = "pending")]
@@ -4711,12 +4645,6 @@ pub struct ConfigUpdateEvent {
 	pub model: Option<ModelInfo>,
 	#[serde(rename = "thinkingLevel", default, skip_serializing_if = "Option::is_none")]
 	pub thinking_level: Option<ThinkingLevel>,
-	/// `true` when model roles changed; refetch `get_model_roles`.
-	#[serde(rename = "modelRoles", default, skip_serializing_if = "Option::is_none")]
-	pub model_roles: Option<bool>,
-	/// `true` when agent model overrides changed; refetch `get_agents`.
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub agents: Option<bool>,
 }
 
 /// Client kind declared in the socket auth line; `unknown` when absent or invalid.
@@ -5868,26 +5796,9 @@ pub struct SetModelParams {
 	/// Thinking level to run the model at, clamped to it; omitted re-applies the session's level.
 	#[serde(rename = "thinkingLevel", default, skip_serializing_if = "Option::is_none")]
 	pub thinking_level: Option<ConfiguredThinkingLevel>,
-	/// Model role the switch records (a quick-role pick passes its role); default `default`.
+	/// Model role the switch records (a quick-role pick passes its role); default `default`. Nothing is persisted.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub role: Option<String>,
-	/// Persist the selection to settings for the role.
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub persist: Option<bool>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct SetModelRoleParams {
-	pub role: String,
-	#[serde(deserialize_with = "Deserialize::deserialize")]
-	pub selector: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct SetAgentModelParams {
-	pub agent: String,
-	#[serde(deserialize_with = "Deserialize::deserialize")]
-	pub selector: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -6365,69 +6276,6 @@ impl AssistantErrorEventReason {
 		match self {
 			Self::Aborted => "aborted",
 			Self::Error => "error",
-		}
-	}
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum RpcModelRoleSection {
-	#[serde(rename = "chat")]
-	Chat,
-	#[serde(rename = "kind")]
-	Kind,
-}
-
-impl RpcModelRoleSection {
-	/// Wire value.
-	pub fn as_str(self) -> &'static str {
-		match self {
-			Self::Chat => "chat",
-			Self::Kind => "kind",
-		}
-	}
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum RpcModelRoleSource {
-	#[serde(rename = "global")]
-	Global,
-	#[serde(rename = "project")]
-	Project,
-	#[serde(rename = "fallback")]
-	Fallback,
-	#[serde(rename = "active")]
-	Active,
-	#[serde(rename = "unset")]
-	Unset,
-}
-
-impl RpcModelRoleSource {
-	/// Wire value.
-	pub fn as_str(self) -> &'static str {
-		match self {
-			Self::Global => "global",
-			Self::Project => "project",
-			Self::Fallback => "fallback",
-			Self::Active => "active",
-			Self::Unset => "unset",
-		}
-	}
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum RpcModelRolesResultStorage {
-	#[serde(rename = "global")]
-	Global,
-	#[serde(rename = "project")]
-	Project,
-}
-
-impl RpcModelRolesResultStorage {
-	/// Wire value.
-	pub fn as_str(self) -> &'static str {
-		match self {
-			Self::Global => "global",
-			Self::Project => "project",
 		}
 	}
 }
@@ -6923,21 +6771,6 @@ impl Command for ClearContextCommand {
 	}
 }
 
-/// Request graceful shutdown of the serving process at the next settled boundary, as an extension's `pi.shutdown()` does.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
-pub struct ShutdownCommand {}
-
-impl Command for ShutdownCommand {
-	const NAME: &'static str = "shutdown";
-	const TIMEOUT_MS: Option<u64> = None;
-	type Output = ();
-
-	fn decode(data: Option<Value>) -> Result<Self::Output, serde_json::Error> {
-		let _ = data;
-		Ok(())
-	}
-}
-
 /// Open a session, or start it when none exists: with `sessionDir` alone, the newest non-empty session in that directory; with `sessionId` (a lowercase UUID), the session carrying it, looked up as `switch_session` does (only in `sessionDir` when given), else a fresh session under that id. Give provider and modelId together to override the saved model; otherwise an unavailable saved model fails the request.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct OpenSessionCommand {
@@ -7358,12 +7191,9 @@ pub struct SetModelCommand {
 	/// Thinking level to run the model at, clamped to it; omitted re-applies the session's level.
 	#[serde(rename = "thinkingLevel", default, skip_serializing_if = "Option::is_none")]
 	pub thinking_level: Option<ConfiguredThinkingLevel>,
-	/// Model role the switch records (a quick-role pick passes its role); default `default`.
+	/// Model role the switch records (a quick-role pick passes its role); default `default`. Nothing is persisted.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub role: Option<String>,
-	/// Persist the selection to settings for the role.
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub persist: Option<bool>,
 }
 
 impl Command for SetModelCommand {
@@ -7373,70 +7203,6 @@ impl Command for SetModelCommand {
 
 	fn decode(data: Option<Value>) -> Result<Self::Output, serde_json::Error> {
 		serde_json::from_value::<ModelInfo>(data.unwrap_or_else(|| Value::Object(Map::new())))
-	}
-}
-
-/// List model roles with their configured and resolved models.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
-pub struct GetModelRolesCommand {}
-
-impl Command for GetModelRolesCommand {
-	const NAME: &'static str = "get_model_roles";
-	const TIMEOUT_MS: Option<u64> = None;
-	type Output = RpcModelRolesResult;
-
-	fn decode(data: Option<Value>) -> Result<Self::Output, serde_json::Error> {
-		serde_json::from_value::<RpcModelRolesResult>(data.unwrap_or_else(|| Value::Object(Map::new())))
-	}
-}
-
-/// Assign a model selector to a role; `null` clears it.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct SetModelRoleCommand {
-	pub role: String,
-	#[serde(deserialize_with = "Deserialize::deserialize")]
-	pub selector: Option<String>,
-}
-
-impl Command for SetModelRoleCommand {
-	const NAME: &'static str = "set_model_role";
-	const TIMEOUT_MS: Option<u64> = None;
-	type Output = RpcModelRole;
-
-	fn decode(data: Option<Value>) -> Result<Self::Output, serde_json::Error> {
-		serde_json::from_value::<RpcModelRole>(data.unwrap_or_else(|| Value::Object(Map::new())))
-	}
-}
-
-/// List task agents with their model assignments.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
-pub struct GetAgentsCommand {}
-
-impl Command for GetAgentsCommand {
-	const NAME: &'static str = "get_agents";
-	const TIMEOUT_MS: Option<u64> = None;
-	type Output = RpcAgentsResult;
-
-	fn decode(data: Option<Value>) -> Result<Self::Output, serde_json::Error> {
-		serde_json::from_value::<RpcAgentsResult>(data.unwrap_or_else(|| Value::Object(Map::new())))
-	}
-}
-
-/// Override a task agent's model selector; `null` clears the override.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct SetAgentModelCommand {
-	pub agent: String,
-	#[serde(deserialize_with = "Deserialize::deserialize")]
-	pub selector: Option<String>,
-}
-
-impl Command for SetAgentModelCommand {
-	const NAME: &'static str = "set_agent_model";
-	const TIMEOUT_MS: Option<u64> = None;
-	type Output = RpcAgentInfo;
-
-	fn decode(data: Option<Value>) -> Result<Self::Output, serde_json::Error> {
-		serde_json::from_value::<RpcAgentInfo>(data.unwrap_or_else(|| Value::Object(Map::new())))
 	}
 }
 

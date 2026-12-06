@@ -40,7 +40,6 @@ export class RpcServeController {
 		this.#planCoordinator = getRpcPlanCoordinator(ctx.session);
 		this.#planCoordinator.setTuiDelegate({
 			isPlanModeEnabled: () => this.#ctx.planModeEnabled,
-			isPlanModePaused: () => this.#ctx.planModePaused,
 			getPlanFilePath: () => this.#ctx.planModePlanFilePath,
 			enterPlanMode: options => this.#ctx.enterPlanMode(options),
 			exitPlanMode: options => this.#ctx.exitPlanMode(options),

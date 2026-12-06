@@ -285,7 +285,7 @@ describe("RPC session controls", () => {
 	});
 
 	it("sends builtin command output without terminal colour escapes", async () => {
-		vi.spyOn(contextReport, "buildContextReportText").mockReturnValue(
+		vi.spyOn(contextReport, "buildContextReportText").mockResolvedValue(
 			"Messages  [\x1b[38;2;95;102;115m█\x1b[39m\x1b[1m░\x1b[22m] 5%  45932 tokens",
 		);
 		const h = createHarness();
@@ -323,7 +323,7 @@ describe("RPC session controls", () => {
 	});
 
 	it("completes a successful builtin locally without a prompt_result", async () => {
-		vi.spyOn(contextReport, "buildContextReportText").mockReturnValue("ok");
+		vi.spyOn(contextReport, "buildContextReportText").mockResolvedValue("ok");
 		const h = createHarness();
 		try {
 			await h.waitForFrame(f => f.type === "ready");

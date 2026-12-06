@@ -29,38 +29,6 @@ export const stateDefs = {
 		"Forwarded subagent frames: none, lifecycle and progress, or also raw session events.",
 	),
 	AgentSource: "'bundled' | 'user' | 'project'",
-	RpcResolvedModel: doc(
-		{ provider: "string", id: "string", name: "string", "thinkingLevel?": "ThinkingLevel" },
-		"Concrete model a role or agent resolves to right now.",
-	),
-	RpcModelRole: {
-		id: "string",
-		name: doc("string", "Human label (e.g. `Fast` for smol); custom roles use the id."),
-		section: "'chat' | 'kind'",
-		"configured?": doc("string", "Configured selector as stored in settings (may carry `:level`)."),
-		source: doc(
-			"'global' | 'project' | 'fallback' | 'active' | 'unset'",
-			"Where the effective value comes from: `fallback` inherits from `fallbackFrom`; `active` is the default role tracking the session model.",
-		),
-		"fallbackFrom?": "string",
-		"resolved?": "RpcResolvedModel",
-		"warning?": "string",
-		eligible: doc("string[]", "provider/id keys of models eligible for this role."),
-	},
-	RpcModelRolesResult: { storage: "'global' | 'project'", roles: "RpcModelRole[]" },
-	RpcAgentInfo: {
-		name: "string",
-		description: "string",
-		source: "string",
-		"declaredModel?": doc("string[]", "Selectors declared in agent frontmatter, in priority order."),
-		"declaredThinkingLevel?": "string",
-		"override?": doc("unknown", "Value in `task.agentModelOverrides`, if any: a selector or selector list."),
-		patterns: doc("string[]", "Effective selector patterns after override/declared/parent-fallback precedence."),
-		"role?": "string",
-		"resolved?": "RpcResolvedModel",
-		disabled: "boolean",
-	},
-	RpcAgentsResult: { defaultAgent: "string", agents: "RpcAgentInfo[]" },
 	SubagentStatus: "'pending' | 'running' | 'completed' | 'failed' | 'aborted'",
 
 	TodoItem: {

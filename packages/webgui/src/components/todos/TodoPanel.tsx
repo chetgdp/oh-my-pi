@@ -30,7 +30,6 @@ const STATUS_ICONS: Record<TodoStatus, string> = {
 	in_progress: "→",
 	abandoned: "✕",
 	pending: "○",
-	blocked: "⊘",
 };
 
 const STATUS_LABELS: Record<TodoStatus, string> = {
@@ -38,7 +37,6 @@ const STATUS_LABELS: Record<TodoStatus, string> = {
 	in_progress: "In Progress",
 	abandoned: "Dropped",
 	pending: "Pending",
-	blocked: "Blocked",
 };
 
 export function TodoPanel({ phases, onUpdateTodos, readOnly = false }: TodoPanelProps): ReactNode {
@@ -182,12 +180,6 @@ export function TodoPanel({ phases, onUpdateTodos, readOnly = false }: TodoPanel
 														{STATUS_LABELS[status]}
 													</button>
 												</div>
-
-												{status === "blocked" && task.blocker && (
-													<div className="td-task-blocker">
-														<span>Blocked:</span> {task.blocker}
-													</div>
-												)}
 
 												{task.details && (
 													<div className="td-task-blocker">

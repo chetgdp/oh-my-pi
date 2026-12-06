@@ -22,7 +22,6 @@ describe("todo-model", () => {
 			expect(isTodoStatus("in_progress")).toBe(true);
 			expect(isTodoStatus("completed")).toBe(true);
 			expect(isTodoStatus("abandoned")).toBe(true);
-			expect(isTodoStatus("blocked")).toBe(true);
 			expect(isTodoStatus("unknown")).toBe(false);
 			expect(isTodoStatus(null)).toBe(false);
 		});
@@ -62,7 +61,6 @@ describe("todo-model", () => {
 				inProgress: 0,
 				pending: 0,
 				abandoned: 0,
-				blocked: 0,
 				percent: 0,
 			});
 		});
@@ -81,7 +79,7 @@ describe("todo-model", () => {
 					name: "Phase 2",
 					tasks: [
 						{ content: "T4", status: "pending" },
-						{ content: "T5", status: "blocked" },
+						{ content: "T5", status: "pending" },
 						{ content: "T6", status: "completed" },
 					],
 				},
@@ -92,8 +90,7 @@ describe("todo-model", () => {
 			expect(progress.completed).toBe(2);
 			expect(progress.abandoned).toBe(1);
 			expect(progress.inProgress).toBe(1);
-			expect(progress.pending).toBe(1);
-			expect(progress.blocked).toBe(1);
+			expect(progress.pending).toBe(2);
 			expect(progress.closed).toBe(3); // 2 completed + 1 abandoned
 			expect(progress.percent).toBe(50); // 3 / 6 = 50%
 		});
@@ -103,7 +100,6 @@ describe("todo-model", () => {
 			expect(isClosedTodo("abandoned")).toBe(true);
 			expect(isClosedTodo("pending")).toBe(false);
 			expect(isClosedTodo("in_progress")).toBe(false);
-			expect(isClosedTodo("blocked")).toBe(false);
 		});
 	});
 
@@ -113,10 +109,6 @@ describe("todo-model", () => {
 			expect(cycleTaskStatus("in_progress")).toBe("completed");
 			expect(cycleTaskStatus("completed")).toBe("abandoned");
 			expect(cycleTaskStatus("abandoned")).toBe("pending");
-		});
-
-		test("advances blocked to in_progress", () => {
-			expect(cycleTaskStatus("blocked")).toBe("in_progress");
 		});
 	});
 
@@ -307,16 +299,16 @@ describe("todo-model", () => {
 					],
 				},
 				{ name: "P2", tasks: [{ content: "T3", status: "pending" }] },
-				{ name: "P3", tasks: [{ content: "T4", status: "blocked" }] },
+				{ name: "P3", tasks: [{ content: "T4", status: "pending" }] },
 			];
 			expect(selectActivePhaseIndex(phases)).toBe(1);
 		});
 
-		test("selects last phase when all tasks across all phases are closed or blocked", () => {
+		test("selects last phase when all tasks across all phases are closed", () => {
 			const phases: TodoPhase[] = [
 				{ name: "P1", tasks: [{ content: "T1", status: "completed" }] },
-				{ name: "P2", tasks: [{ content: "T2", status: "blocked" }] },
-				{ name: "P3", tasks: [{ content: "T3", status: "blocked" }] },
+				{ name: "P2", tasks: [{ content: "T2", status: "abandoned" }] },
+				{ name: "P3", tasks: [{ content: "T3", status: "completed" }] },
 			];
 			expect(selectActivePhaseIndex(phases)).toBe(2);
 		});

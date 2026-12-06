@@ -2,7 +2,7 @@
  * Model browser RPC handlers and builders.
  */
 import { modelKind, MODEL_KINDS } from "@oh-my-pi/pi-catalog/types";
-import { resolveRoleAssignments } from "@oh-my-pi/pi-tui/overlays/model-browser";
+import { resolveRoleAssignments } from "../view-model/overlays/model-browser";
 import type { AgentSession } from "../../session/agent-session";
 import { cfgModelTags } from "../../config/model-settings";
 import { createModelBrowserSource } from "../model-browser-source";

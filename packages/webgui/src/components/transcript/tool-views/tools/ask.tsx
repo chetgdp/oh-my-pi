@@ -1,7 +1,7 @@
 /** `ask` — interactive questions posed to the user mid-run: an HTML form (`{ html }`), or the legacy `questions` shape in old sessions. */
 import type { ReactNode } from "react";
-import { fieldQuestions } from "@oh-my-pi/pi-tui/html-form/data";
-import { parseHtmlForm } from "@oh-my-pi/pi-tui/html-form/parse";
+import { fieldQuestions } from "../../../../lib/html-form-data";
+import { parseHtmlForm } from "@oh-my-pi/pi-coding-agent/tools/html-form/parse";
 import { Badge, InvalidArg, Note, ResultText, Row } from "../parts";
 import type { ToolRenderer, ToolRenderProps } from "../types";
 import { detailsRecord, isRecord, normalizeWs, num, str, truncate } from "../util";

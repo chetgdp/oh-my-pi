@@ -1,11 +1,9 @@
-import { afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import * as fs from "node:fs";
 import * as net from "node:net";
 import * as os from "node:os";
 import * as path from "node:path";
-import type { AgentToolContext } from "@oh-my-pi/pi-agent-core";
 import { removeSyncWithRetries } from "@oh-my-pi/pi-utils";
-import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { type RpcConnectionIdentity, RpcHostDriver } from "@oh-my-pi/pi-coding-agent/modes/rpc/rpc-host-driver";
 import {
 	RpcHostExtensionRequests,
@@ -16,9 +14,6 @@ import type { RpcHostSnapshot } from "@oh-my-pi/pi-coding-agent/modes/rpc/rpc-re
 import { type RpcExtensionUIContext, serveRpc } from "@oh-my-pi/pi-coding-agent/modes/rpc/rpc-server";
 import { type RpcSocketServer, startRpcSocketServer } from "@oh-my-pi/pi-coding-agent/modes/rpc/rpc-socket";
 import type { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
-import type { ToolSession } from "@oh-my-pi/pi-coding-agent/tools";
-import { AskTool } from "@oh-my-pi/pi-coding-agent/tools/ask";
-import { initTheme } from "@oh-my-pi/pi-tui/theme";
 
 type Frame = Record<string, unknown>;
 
@@ -304,7 +299,6 @@ describe("headless host interactive request routing", () => {
 		const answered: string[] = [];
 		const delegate: RpcPlanTuiDelegate = {
 			isPlanModeEnabled: () => true,
-			isPlanModePaused: () => false,
 			getPlanFilePath: () => "local://PLAN.md",
 			enterPlanMode: async () => {},
 			exitPlanMode: async () => {},
@@ -343,41 +337,22 @@ describe("headless host interactive request routing", () => {
 });
 
 describe("headless host rich ask dialog opt-in", () => {
-	beforeAll(async () => {
-		await initTheme(false);
-	});
-
 	const question = { id: "db", question: "Which database?", options: [{ label: "Postgres" }, { label: "SQLite" }] };
 	const isAsk = (frame: Frame) => frame.type === "extension_ui_request" && frame.method === "ask";
-	const isSelect = (frame: Frame) => frame.type === "extension_ui_request" && frame.method === "select";
 
-	function runAsk(host: Harness): Promise<{ details?: unknown }> {
-		const session: ToolSession = {
-			cwd: "/tmp",
-			hasUI: true,
-			canPromptUser: true,
-			getSessionFile: () => null,
-			getSessionSpawns: () => "*",
-			settings: Settings.isolated(),
-		};
-		const context = { hasUI: true, ui: host.ui, abort: () => {} } as unknown as AgentToolContext;
-		return new AskTool(session).execute("call", { questions: [question] }, undefined, undefined, context);
-	}
-
-	test("ask uses the rich dialog only while every recipient connection opted in", async () => {
+	test("the rich ask dialog is offered only while every recipient connection opted in", async () => {
 		const host = await startHost();
 		const a = await host.connect("client-a");
 
-		// No opt-in: select fallback.
-		const fallback = runAsk(host);
-		const select = await a.waitFor(isSelect);
-		a.send({ type: "extension_ui_response", id: select.id, value: "Postgres" });
-		expect((await fallback).details).toMatchObject({ selectedOptions: ["Postgres"] });
+		// No opt-in: no rich dialog, callers fall back to select.
+		expect(host.ui.askDialog).toBeUndefined();
 
 		const optIn = await a.request({ id: "opt-in", type: "set_ask_dialog", enabled: true });
 		expect(optIn).toMatchObject({ success: true, data: { enabled: true } });
 
-		const rich = runAsk(host);
+		const askDialog = host.ui.askDialog;
+		if (!askDialog) throw new Error("expected the rich ask dialog after opt-in");
+		const rich = askDialog([question]);
 		const ask = await a.waitFor(isAsk);
 		expect(ask.questions).toEqual([question]);
 		a.send({
@@ -385,18 +360,14 @@ describe("headless host rich ask dialog opt-in", () => {
 			id: ask.id,
 			answers: [{ id: "db", selectedOptions: [], customInput: "DuckDB" }],
 		});
-		expect((await rich).details).toMatchObject({ selectedOptions: [], customInput: "DuckDB" });
+		expect(await rich).toMatchObject({
+			kind: "submit",
+			results: [{ id: "db", selectedOptions: [], customInput: "DuckDB" }],
+		});
 
 		// A second recipient that never opted in forces the fallback.
-		const b = await host.connect("client-b");
+		await host.connect("client-b");
 		expect(host.ui.askDialog).toBeUndefined();
-		a.frames.length = 0;
-		const mixed = runAsk(host);
-		const mixedSelect = await a.waitFor(isSelect);
-		await b.waitFor(isRequest(mixedSelect.id as string));
-		a.send({ type: "extension_ui_response", id: mixedSelect.id, value: "SQLite" });
-		expect((await mixed).details).toMatchObject({ selectedOptions: ["SQLite"] });
-		expect(a.frames.some(isAsk)).toBe(false);
 
 		// Once only the opted-in driver receives dialogs, the rich dialog returns.
 		host.drive("client-a");

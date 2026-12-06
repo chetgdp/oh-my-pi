@@ -3,12 +3,11 @@
  * consumed by the Transcript component.
  */
 
-import { Flag, is as hasErrorFlag } from "@oh-my-pi/pi-ai/error/flags";
 import type { AgentMessage } from "@oh-my-pi/pi-agent-core";
 import type { RpcServerSessionEventFrame } from "@oh-my-pi/pi-coding-agent/modes/rpc/rpc-types";
 import type { RpcV3Event, RpcV3HistoryResult } from "@oh-my-pi/pi-coding-agent/modes/rpc/rpc-v3-types";
 import type { SessionEntry } from "@oh-my-pi/pi-coding-agent/session/session-entries";
-import { splitReaction } from "@oh-my-pi/pi-tui/chat/reaction";
+import { splitReaction } from "@oh-my-pi/pi-coding-agent/session/transcript/reaction";
 import type { DeveloperMessage, ImageContent, TextContent, ToolResultMessage } from "@oh-my-pi/pi-wire";
 import { fmtTokens } from "./format";
 import { dataUrlToImage } from "./session-actions";
@@ -99,12 +98,16 @@ function withBlocks(message: AgentMessage, content: unknown[]): AgentMessage {
 	} as AgentMessage;
 }
 
+/**
+ * `Flag.SilentAbort` from `@oh-my-pi/pi-ai/error/flags`; that module pulls Bun-only deps into the browser bundle,
+ * so the bit is mirrored here.
+ */
+const SILENT_ABORT_FLAG = 0x0200_0000;
+
 /** Plan approval and TTSR abort the turn as control flow; the TUI hides these (`isSilentAbort` in pi-tui). */
 function isSilentAbort(message: AgentMessage): boolean {
 	return (
-		("errorId" in message &&
-			typeof message.errorId === "number" &&
-			hasErrorFlag(message.errorId, Flag.SilentAbort)) ||
+		("errorId" in message && typeof message.errorId === "number" && (message.errorId & SILENT_ABORT_FLAG) !== 0) ||
 		("errorMessage" in message && message.errorMessage === "__omp.silent_abort__")
 	);
 }

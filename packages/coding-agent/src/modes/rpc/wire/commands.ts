@@ -92,10 +92,6 @@ export const rpcCommands: readonly RpcCommandSpec[] = [
 		result: { droppedCount: "number" },
 	},
 	{
-		name: "shutdown",
-		doc: "Request graceful shutdown of the serving process at the next settled boundary, as an extension's `pi.shutdown()` does.",
-	},
-	{
 		name: "open_session",
 		doc: "Open a session, or start it when none exists: with `sessionDir` alone, the newest non-empty session in that directory; with `sessionId` (a lowercase UUID), the session carrying it, looked up as `switch_session` does (only in `sessionDir` when given), else a fresh session under that id. Give provider and modelId together to override the saved model; otherwise an unavailable saved model fails the request.",
 		params: { "sessionDir?": "string", "sessionId?": "string", "provider?": "string", "modelId?": "string" },
@@ -254,25 +250,10 @@ export const rpcCommands: readonly RpcCommandSpec[] = [
 			),
 			"role?": doc(
 				"string",
-				"Model role the switch records (a quick-role pick passes its role); default `default`.",
+				"Model role the switch records (a quick-role pick passes its role); default `default`. Nothing is persisted.",
 			),
-			"persist?": doc("boolean", "Persist the selection to settings for the role."),
 		},
 		result: "ModelInfo",
-	},
-	{ name: "get_model_roles", doc: "List model roles with their configured and resolved models.", result: "RpcModelRolesResult" },
-	{
-		name: "set_model_role",
-		doc: "Assign a model selector to a role; `null` clears it.",
-		params: { role: "string", selector: "string | null" },
-		result: "RpcModelRole",
-	},
-	{ name: "get_agents", doc: "List task agents with their model assignments.", result: "RpcAgentsResult" },
-	{
-		name: "set_agent_model",
-		doc: "Override a task agent's model selector; `null` clears the override.",
-		params: { agent: "string", selector: "string | null" },
-		result: "RpcAgentInfo",
 	},
 	{ name: "cycle_model", doc: "Cycle to the next model.", result: "ModelCycleResult", nullable: true },
 	{

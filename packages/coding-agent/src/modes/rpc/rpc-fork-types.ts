@@ -111,6 +111,7 @@ export type RpcForkCommand =
 			type: "set_model";
 			provider: string;
 			modelId: string;
+			role?: string;
 			persist?: boolean;
 			thinkingLevel?: ThinkingLevel | "auto";
 	  }
