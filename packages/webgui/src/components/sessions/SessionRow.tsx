@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import type { LiveSessionEntry } from "../../server/live";
 import type { PastSessionSummary } from "../../server/past";
+import { Trash2 } from "lucide-react";
 import { displayName, shortCwd } from "../../lib/session-groups";
 
 function relativeTime(ts: number): string {
@@ -135,20 +136,18 @@ export function PastSessionRow(props: {
 		<div className={`ses-row ses-row--past${pending ? " ses-row--pending" : ""}`}>
 			<button type="button" className="ses-row-main" onClick={() => onResume(entry.id)}>
 				<span className="ses-row-name">{displayName(entry)}</span>
-				<span className="ses-row-meta">
-					<span className="ses-row-cwd">{shortCwd(entry.cwd)}</span>
-					<span>{relativeTime(entry.modifiedAt)}</span>
-				</span>
+				<span className="ses-row-meta">{relativeTime(entry.modifiedAt)}</span>
 			</button>
 			{pending && <span className="ses-row-pending-text">Resuming...</span>}
 			{onDelete && !pending && (
 				<button
 					type="button"
-					className={`ses-menu-btn${armed ? " ses-menu-btn--armed" : ""}`}
+					className={`ses-trash-btn${armed ? " ses-trash-btn--armed" : ""}`}
 					onClick={handleDelete}
 					aria-label={armed ? "Confirm delete session" : "Delete session"}
+					title={armed ? "Tap again to delete" : "Delete session"}
 				>
-					{armed ? "Confirm?" : "Delete"}
+					{armed ? "Delete?" : <Trash2 size={17} aria-hidden="true" />}
 				</button>
 			)}
 		</div>

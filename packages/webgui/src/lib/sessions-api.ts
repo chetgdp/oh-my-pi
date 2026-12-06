@@ -6,9 +6,16 @@ import type { CompletionResult } from "../server/complete";
 
 export type LaunchedSession = LaunchResult;
 
+export interface PastSessionPage {
+	sessions: PastSessionSummary[];
+	/** Pass as the next `before`; null when nothing older exists. */
+	next: number | null;
+}
+
 export interface SessionListApi {
 	listLive(signal?: AbortSignal): Promise<LiveSessionEntry[]>;
-	listPast(opts: { cwd?: string; all?: boolean; signal?: AbortSignal }): Promise<PastSessionSummary[]>;
+	/** One page of past sessions: a `days` window ending at `before`, or every match for `q`. */
+	listPastPage(opts: { days?: number; before?: number; q?: string; signal?: AbortSignal }): Promise<PastSessionPage>;
 	launch(cwd: string, opts?: { omem?: boolean; signal?: AbortSignal }): Promise<LaunchedSession>;
 	resume(id: string, signal?: AbortSignal): Promise<LaunchedSession>;
 	shutdown(instanceId: string, signal?: AbortSignal): Promise<void>;
@@ -79,14 +86,13 @@ export function createSessionsApi(baseUrl: string, fetchImpl: FetchLike = fetch)
 			const res = await request(`${baseUrl}/api/live`, { signal });
 			return checkedJson<LiveSessionEntry[]>(res);
 		},
-		async listPast(opts) {
-			const params = new URLSearchParams();
-			if (opts.cwd != null) params.set("cwd", opts.cwd);
-			if (opts.all != null) params.set("all", String(opts.all));
-			const qs = params.toString();
-			const url = `${baseUrl}/api/past${qs ? `?${qs}` : ""}`;
-			const res = await request(url, { signal: opts.signal });
-			return checkedJson<PastSessionSummary[]>(res);
+		async listPastPage(opts) {
+			const params = new URLSearchParams({ all: "true" });
+			if (opts.days != null) params.set("days", String(opts.days));
+			if (opts.before != null) params.set("before", String(opts.before));
+			if (opts.q != null) params.set("q", opts.q);
+			const res = await request(`${baseUrl}/api/past?${params}`, { signal: opts.signal });
+			return checkedJson<PastSessionPage>(res);
 		},
 
 		async launch(cwd, opts) {

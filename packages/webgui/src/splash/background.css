@@ -64,17 +64,13 @@ html[data-bg="live"] .ses-sidebar-head {
 /* Main menu: no full-window layer, only the cards (solid surfaces) cover the scene. Bare text outside
  * the cards (heading, section and day labels, empty/loading/error lines) sits on its own small pill in
  * the top-bar tint, inside the padding those elements already have. */
-html[data-bg] .ses-page :is(.ses-page-title, .ses-section-label, .ses-day-label, .ses-empty, .ses-loading, .ses-unreachable) {
+html[data-bg] .ses-page :is(.ses-section-label, .ses-day-label, .ses-empty, .ses-loading, .ses-unreachable) {
 	width: fit-content;
 	border-radius: var(--radius);
 	background: var(--glass-raised);
 }
 html[data-bg] .ses-page :is(.ses-section-label, .ses-day-label) {
 	padding-block: 2px;
-}
-html[data-bg] .ses-page .ses-page-title {
-	padding: 0 8px;
-	margin-inline-start: -8px;
 }
 /* Transcripts stay on a solid panel; the main menu renders its sessions page in the same slot. */
 html[data-bg] .sh-transcript:not(:has(> .ses-page)) {

@@ -141,7 +141,7 @@ html.ui-clear.ui-clear .ses-sidebar-head {
 }
 
 html.ui-clear .ses-sidebar :is(.ses-section-label, .ses-day-label, .ses-empty, .ses-loading,
-.ses-unreachable, .ses-new-form-title) {
+.ses-unreachable) {
 	width: fit-content;
 	color: var(--clear-fg);
 }

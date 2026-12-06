@@ -117,6 +117,10 @@ export interface BrowserWindow {
 	FontFace: BrowserFontFaceConstructor;
 	/** Absent in happy-dom test environments. */
 	ResizeObserver?: new (callback: (entries: BrowserResizeObserverEntry[]) => void) => BrowserResizeObserver;
+	/** Absent in happy-dom test environments. */
+	IntersectionObserver?: new (
+		callback: (entries: ReadonlyArray<{ isIntersecting: boolean }>) => void,
+	) => BrowserResizeObserver;
 }
 
 export const browserWindow = globalThis as unknown as BrowserWindow;

@@ -1612,3 +1612,16 @@ TUI focus-agent parity: a subagent's session renders in the main transcript view
 - Picker: thinking level (4x2 `cc-seg`, defaults to `auto` when the model has none) and scope sit above the list; tapping a model applies it and closes, no Confirm button. One-line rows (name, tag, lock, tps and ttft), one shared `PickerRow`. Raw id and role chips removed from rows.
 - Models screen sections (Active, Roles, Agents, Providers) use `cc-lbl` headings and `cc-tile` cards; one column on phones, two at 720px and wider. Tapping the Active tile opens the picker (the Pick button is gone).
 - Old picker rules moved out of `models.css` into `picker.css`; dead `mps-*` selectors removed from `clear-screens.css`, which now gives the picker and Models `cc-seg` the glass style.
+- Active tile in three rows: source with a muted "applies at next request" dot, model name with a thinking pill, role cycle strip with slim arrows inside it (the square arrow buttons are gone).
+- Models screen sticky section headers pin flush under the nav and use the sheet colour; before, a 4px strip above them showed scrolled rows and the header read as a dark band.
+
+## 2026-12-05: Main menu panels match the control center
+
+- Main menu header: "Sessions" title removed; the settings, servers, resume and new buttons sit on the left with the sidebar's borderless look, at the same screen spot as in the transcript view (36px with a mouse, 44px on touch). Clear mode no longer pushes them right; dead `.ses-page-title` rules removed.
+- New session: no title, picker-style path input, "Recent" `cc-lbl` over one-line folder rows with a check on the selected one, "Mode" `cc-seg` (Normal / omem) instead of the checkbox, full-width Start. On desktop the form is a 480px column.
+- Servers panel: "Servers" card of rows (status dot, inline-editable name, URL; local reads "this page"), trash icon to remove, "Add server" heading with full-width button.
+- Resume is its own view: the history button swaps the Live list for a search box, `cc-lbl` days and per-folder `cc-tile` cards (always shown, with count and chevron). Rows show name and age; the repeated path is gone. Delete is a trash icon, first tap arms a red "Delete?". On desktop the folder cards flow in 320px columns like the live cards.
+- Resume loads a week at a time: `GET /api/past?all=true&days=7&before=<ms>` returns `{ sessions, next }` cut from the cached scan, skipping empty weeks; an IntersectionObserver sentinel loads the next week. `&q=` searches all sessions. The unpaged `?all=true` response is unchanged. Opening Resume went from 1255 sessions (640 KB) to the first week (47 on this machine); New session recents come from the first week too. `listPast` replaced by `listPastPage`.
+- Resume, New session and Servers are exclusive: opening one closes the others.
+- A spinner sits under the Resume list while older weeks exist and doubles as the load sentinel, so a fast fetch never flashes blank; it becomes "No more sessions" at the end.
+- Main menu button bar and the Resume search bar are sticky: after a long scroll the close button and search stay on screen (page and sidebar).

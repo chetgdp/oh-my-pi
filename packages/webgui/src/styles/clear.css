@@ -124,7 +124,7 @@ html.ui-clear .ses-page button {
 	text-shadow: inherit;
 }
 
-html.ui-clear.ui-clear .ses-page :is(.ses-page-title, .ses-section-label, .ses-day-label, .ses-empty, .ses-loading, .ses-unreachable) {
+html.ui-clear.ui-clear .ses-page :is(.ses-section-label, .ses-day-label, .ses-empty, .ses-loading, .ses-unreachable) {
 	width: fit-content;
 	background: none;
 	color: var(--clear-fg);
@@ -212,7 +212,7 @@ html.ui-clear .ses-page :is(.ses-new-btn, .ses-retry-btn):active {
  * ink must not fade in from the default. */
 @media (prefers-reduced-motion: no-preference) {
 	html.ui-clear.clear-lit .ses-page,
-	html.ui-clear.clear-lit .ses-page :is(.ses-page-title, .ses-section-label, .ses-day-label, .ses-row-name) {
+	html.ui-clear.clear-lit .ses-page :is(.ses-section-label, .ses-day-label, .ses-row-name) {
 		transition: color 0.15s ease-out, text-shadow 0.15s ease-out;
 	}
 }
@@ -242,17 +242,4 @@ html.ui-clear .ses-page :is(.ses-new-btn, .ses-retry-btn):active {
 		width: 300px;
 		margin: 0;
 	}
-}
-
-/* The bare page title goes; the scene carries the page. */
-html.ui-clear.ui-clear .ses-page .ses-page-title {
-	position: absolute;
-	width: 1px;
-	height: 1px;
-	overflow: hidden;
-	clip-path: inset(50%);
-	white-space: nowrap;
-}
-html.ui-clear .ses-page .ses-page-header {
-	justify-content: flex-end;
 }

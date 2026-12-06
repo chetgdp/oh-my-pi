@@ -1,4 +1,4 @@
-import { History, Server, Settings, X } from "lucide-react";
+import { ChevronRight, History, Server, Settings, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
 import type { PastSessionSummary } from "../../server/past";
@@ -14,6 +14,19 @@ import { NewSession } from "./NewSession";
 import { ServerPicker, ServersManager } from "./ServersManager";
 import { RailTile } from "../rail/RailTile";
 import "./sessions.css";
+
+const PAST_PAGE_DAYS = 7;
+const SEARCH_DEBOUNCE_MS = 250;
+
+interface PastView {
+	serverId: string;
+	/** Trimmed query the sessions were fetched for; empty means weekly paging. */
+	q: string;
+	sessions: PastSessionSummary[];
+	next: number | null;
+	loading: boolean;
+	error: string | null;
+}
 
 function pageVisible(): boolean {
 	const doc = (globalThis as Record<string, unknown>)["document"] as { visibilityState?: string } | undefined;
@@ -72,10 +85,14 @@ export function SessionsScreen(props: {
 	);
 	const [pastServerId, setPastServerId] = useState(LOCAL_SERVER_ID);
 	const [launchServerId, setLaunchServerId] = useState(LOCAL_SERVER_ID);
-	const [past, setPast] = useState<{ serverId: string; list: PastSessionSummary[] } | null>(null);
-	const [pastOpen, setPastOpen] = useState(false);
-	const [pastError, setPastError] = useState<string | null>(null);
-	const pastInflightRef = useRef<string | null>(null);
+	const [pastView, setPastView] = useState<PastView | null>(null);
+	const pastOpen = pastView !== null;
+	const [query, setQuery] = useState("");
+	const pastAbortRef = useRef<AbortController | null>(null);
+	const pastViewRef = useRef(pastView);
+	pastViewRef.current = pastView;
+	const [sentinel, setSentinel] = useState<HTMLElement | null>(null);
+	const [recentPast, setRecentPast] = useState<{ serverId: string; list: PastSessionSummary[] } | null>(null);
 	const [loading, setLoading] = useState(true);
 	const [showNew, setShowNew] = useState(false);
 	const [showServers, setShowServers] = useState(false);
@@ -86,43 +103,98 @@ export function SessionsScreen(props: {
 	// A removed server falls back to `local` for launch and resume.
 	const effectivePastId = serverList.some(s => s.id === pastServerId) ? pastServerId : LOCAL_SERVER_ID;
 	const effectiveLaunchId = serverList.some(s => s.id === launchServerId) ? launchServerId : LOCAL_SERVER_ID;
-	const pastList = past?.serverId === effectivePastId ? past.list : null;
 
-	const fetchPast = useCallback(
-		async (serverId: string, signal: AbortSignal) => {
-			if (pastInflightRef.current === serverId) return;
-			pastInflightRef.current = serverId;
-			try {
-				const p = await servers.apiFor(serverId).listPast({ all: true, signal });
-				if (signal.aborted) return;
-				setPast({ serverId, list: p });
-				setPastError(null);
-			} catch (err: unknown) {
-				if (signal.aborted) return;
-				setPastError(err instanceof Error ? err.message : String(err));
-			} finally {
-				if (pastInflightRef.current === serverId) pastInflightRef.current = null;
-			}
+	// Without `before` this replaces the view with a fresh first page; with it, appends the next page.
+	const loadPastPage = useCallback(
+		(serverId: string, q: string, before?: number) => {
+			pastAbortRef.current?.abort();
+			const ac = new AbortController();
+			pastAbortRef.current = ac;
+			const append = before !== undefined;
+			setPastView(prev =>
+				append && prev
+					? { ...prev, loading: true, error: null }
+					: { serverId, q, sessions: [], next: null, loading: true, error: null },
+			);
+			const opts = q ? { q, signal: ac.signal } : { days: PAST_PAGE_DAYS, before, signal: ac.signal };
+			servers
+				.apiFor(serverId)
+				.listPastPage(opts)
+				.then(
+					page => {
+						if (ac.signal.aborted) return;
+						setPastView(prev => {
+							const base = append && prev ? prev.sessions : [];
+							const seen = new Set(base.map(p => p.id));
+							const sessions = [...base, ...page.sessions.filter(p => !seen.has(p.id))];
+							return { serverId, q, sessions, next: page.next, loading: false, error: null };
+						});
+					},
+					(err: unknown) => {
+						if (ac.signal.aborted) return;
+						const error = err instanceof Error ? err.message : String(err);
+						setPastView(prev => (prev ? { ...prev, loading: false, error } : prev));
+					},
+				);
 		},
 		[servers],
 	);
 
-	// The full past list is hundreds of KB; fetch it only for Resume or New session.
-	const ensurePast = useCallback(
-		(serverId: string) => {
-			const ac = abortRef.current;
-			if (past?.serverId === serverId || !ac || ac.signal.aborted) return;
-			setPastError(null);
-			void fetchPast(serverId, ac.signal);
-		},
-		[past, fetchPast],
-	);
+	const closePast = useCallback(() => {
+		pastAbortRef.current?.abort();
+		pastAbortRef.current = null;
+		setPastView(null);
+		setQuery("");
+	}, []);
+
+	useEffect(() => () => pastAbortRef.current?.abort(), []);
 
 	const refreshPastIfLoaded = useCallback(() => {
-		const ac = abortRef.current;
-		if (past === null || !ac || ac.signal.aborted) return;
-		void fetchPast(past.serverId, ac.signal);
-	}, [past, fetchPast]);
+		const view = pastViewRef.current;
+		if (view) loadPastPage(view.serverId, view.q);
+	}, [loadPastPage]);
+
+	// New session suggestions only need recent folders, so the first weekly page is enough.
+	const ensureRecent = useCallback(
+		(serverId: string) => {
+			const ac = abortRef.current;
+			if (recentPast?.serverId === serverId || !ac || ac.signal.aborted) return;
+			servers
+				.apiFor(serverId)
+				.listPastPage({ days: PAST_PAGE_DAYS, signal: ac.signal })
+				.then(
+					page => {
+						if (!ac.signal.aborted) setRecentPast({ serverId, list: page.sessions });
+					},
+					() => {},
+				);
+		},
+		[recentPast, servers],
+	);
+
+	// Debounced search; an unchanged query (including the open itself) does not refetch.
+	useEffect(() => {
+		if (!pastOpen) return;
+		const timer = setTimeout(() => {
+			const view = pastViewRef.current;
+			const q = query.trim();
+			if (view && view.q !== q) loadPastPage(view.serverId, q);
+		}, SEARCH_DEBOUNCE_MS);
+		return () => clearTimeout(timer);
+	}, [query, pastOpen, loadPastPage]);
+
+	const canLoadMore = pastView !== null && !pastView.loading && !pastView.error && pastView.next !== null;
+	useEffect(() => {
+		const Observer = browserWindow.IntersectionObserver;
+		if (!sentinel || !canLoadMore || !Observer) return;
+		const observer = new Observer(entries => {
+			const view = pastViewRef.current;
+			if (!entries.some(e => e.isIntersecting) || !view || view.loading || view.next === null) return;
+			loadPastPage(view.serverId, view.q, view.next);
+		});
+		observer.observe(sentinel);
+		return () => observer.disconnect();
+	}, [sentinel, canLoadMore, loadPastPage]);
 
 	const loadLive = useCallback(
 		async (signal: AbortSignal) => {
@@ -201,7 +273,10 @@ export function SessionsScreen(props: {
 		async (serverId: string, id: string) => {
 			try {
 				await servers.apiFor(serverId).deletePast(id);
-				setPast(prev =>
+				setPastView(prev =>
+					prev?.serverId === serverId ? { ...prev, sessions: prev.sessions.filter(p => p.id !== id) } : prev,
+				);
+				setRecentPast(prev =>
 					prev?.serverId === serverId ? { serverId, list: prev.list.filter(p => p.id !== id) } : prev,
 				);
 				notify("info", "Session deleted");
@@ -212,16 +287,16 @@ export function SessionsScreen(props: {
 		[servers],
 	);
 
-	const dayGroups = useMemo(() => groupPast(pastList ?? []), [pastList]);
+	const dayGroups = useMemo(() => groupPast(pastView?.sessions ?? []), [pastView]);
 
 	const recent = useMemo(
 		() =>
 			recentCwds(
 				live.filter(e => e.serverId === effectiveLaunchId),
-				past?.serverId === effectiveLaunchId ? past.list : [],
+				recentPast?.serverId === effectiveLaunchId ? recentPast.list : [],
 				10,
 			),
-		[live, past, effectiveLaunchId],
+		[live, recentPast, effectiveLaunchId],
 	);
 
 	const toggleProject = useCallback((key: string) => {
@@ -249,8 +324,13 @@ export function SessionsScreen(props: {
 			type="button"
 			className={`ses-new-btn ses-resume-btn${pastOpen ? " ses-new-btn--active" : ""}`}
 			onClick={() => {
-				if (!pastOpen) ensurePast(effectivePastId);
-				setPastOpen(!pastOpen);
+				if (pastOpen) {
+					closePast();
+					return;
+				}
+				setShowNew(false);
+				setShowServers(false);
+				loadPastPage(effectivePastId, "");
 			}}
 			aria-label={pastOpen ? "Close past sessions" : "Resume session"}
 			title={pastOpen ? "Close past sessions" : "Resume session"}
@@ -267,7 +347,13 @@ export function SessionsScreen(props: {
 		<button
 			type="button"
 			className={`ses-new-btn${showServers ? " ses-new-btn--active" : ""}`}
-			onClick={() => setShowServers(!showServers)}
+			onClick={() => {
+				if (!showServers) {
+					setShowNew(false);
+					if (pastOpen) closePast();
+				}
+				setShowServers(!showServers);
+			}}
 			aria-label={showServers ? "Close servers" : "Manage servers"}
 			title={showServers ? "Close servers" : "Manage servers"}
 		>
@@ -313,7 +399,6 @@ export function SessionsScreen(props: {
 			)}
 			{(variant === "page" || collapseToggle) && (
 				<div className={variant === "page" ? "ses-page-header" : "ses-page-header ses-sidebar-head"}>
-					{variant === "page" && <h2 className="ses-page-title">Sessions</h2>}
 					<div className="ses-header-actions">
 						{props.onSettings && (
 							<button
@@ -332,7 +417,11 @@ export function SessionsScreen(props: {
 							type="button"
 							className={`ses-new-btn${showNew ? " ses-new-btn--active" : ""}`}
 							onClick={() => {
-								if (!showNew) ensurePast(effectiveLaunchId);
+								if (!showNew) {
+									ensureRecent(effectiveLaunchId);
+									setShowServers(false);
+									if (pastOpen) closePast();
+								}
 								setShowNew(!showNew);
 							}}
 							aria-label={showNew ? "Close new session" : "New session"}
@@ -377,7 +466,7 @@ export function SessionsScreen(props: {
 							value={effectiveLaunchId}
 							onChange={id => {
 								setLaunchServerId(id);
-								ensurePast(id);
+								ensureRecent(id);
 							}}
 						/>
 					)}
@@ -390,14 +479,14 @@ export function SessionsScreen(props: {
 				</>
 			)}
 
-			{loading && (
+			{!pastOpen && loading && (
 				<p className="ses-loading">
 					<span className="ses-spin" aria-hidden="true" />
 					Loading sessions…
 				</p>
 			)}
 
-			{!loading && singleDown && (
+			{!pastOpen && !loading && singleDown && (
 				<div className="ses-unreachable">
 					<p className="ses-unreachable-title">Server unreachable</p>
 					<p className="ses-unreachable-reason">{singleDown.error}</p>
@@ -407,118 +496,144 @@ export function SessionsScreen(props: {
 				</div>
 			)}
 
-			{!loading && !singleDown && (
-				<>
-					{multi ? (
-						<div className="ses-server-columns">
-							{states.map(st => {
-								const entries = live.filter(e => e.serverId === st.server.id);
-								return (
-									<section key={st.server.id} className="ses-server-section" aria-label={st.server.name}>
-										<div className="ses-section-label ses-section-label--live ses-server-head">
-											<span className={`ses-server-dot ses-server-dot--${st.status}`} aria-hidden="true" />
-											{st.server.name}
-											{st.status === "down" ? " · down" : entries.length > 0 ? ` · ${entries.length}` : ""}
+			{!pastOpen &&
+				!loading &&
+				!singleDown &&
+				(multi ? (
+					<div className="ses-server-columns">
+						{states.map(st => {
+							const entries = live.filter(e => e.serverId === st.server.id);
+							return (
+								<section key={st.server.id} className="ses-server-section" aria-label={st.server.name}>
+									<div className="ses-section-label ses-section-label--live ses-server-head">
+										<span className={`ses-server-dot ses-server-dot--${st.status}`} aria-hidden="true" />
+										{st.server.name}
+										{st.status === "down" ? " · down" : entries.length > 0 ? ` · ${entries.length}` : ""}
+									</div>
+									{st.status === "down" ? (
+										<div className="ses-unreachable">
+											<p className="ses-unreachable-reason">{st.error}</p>
+											<button type="button" className="ses-retry-btn" onClick={retry}>
+												Retry
+											</button>
 										</div>
-										{st.status === "down" ? (
-											<div className="ses-unreachable">
-												<p className="ses-unreachable-reason">{st.error}</p>
-												<button type="button" className="ses-retry-btn" onClick={retry}>
-													Retry
-												</button>
-											</div>
-										) : (
-											<>
-												{entries.length === 0 && <p className="ses-empty">No live sessions</p>}
-												{renderLiveRows(entries)}
-											</>
-										)}
-									</section>
-								);
-							})}
+									) : (
+										<>
+											{entries.length === 0 && <p className="ses-empty">No live sessions</p>}
+											{renderLiveRows(entries)}
+										</>
+									)}
+								</section>
+							);
+						})}
+					</div>
+				) : (
+					<>
+						<div className="ses-section-label ses-section-label--live">
+							<span className="ses-busy-dot" />
+							Live{live.length > 0 ? ` · ${live.length}` : ""}
 						</div>
-					) : (
-						<>
-							<div className="ses-section-label ses-section-label--live">
-								<span className="ses-busy-dot" />
-								Live{live.length > 0 ? ` · ${live.length}` : ""}
-							</div>
-							{live.length === 0 && <p className="ses-empty">No live sessions</p>}
-							{renderLiveRows(live)}
-						</>
-					)}
+						{live.length === 0 && <p className="ses-empty">No live sessions</p>}
+						{renderLiveRows(live)}
+					</>
+				))}
 
-					{pastOpen && (
-						<>
-							<div className="ses-section-label">Past</div>
-							{multi && (
-								<ServerPicker
-									label="Resume from"
-									list={serverList}
-									value={effectivePastId}
-									onChange={id => {
-										setPastServerId(id);
-										ensurePast(id);
-									}}
-								/>
-							)}
-							{pastList === null && !pastError && (
-								<p className="ses-loading">
-									<span className="ses-spin" aria-hidden="true" />
-									Loading past sessions…
-								</p>
-							)}
-							{pastList === null && pastError && (
-								<div className="ses-unreachable">
-									<p className="ses-unreachable-reason">{pastError}</p>
-									<button type="button" className="ses-retry-btn" onClick={() => ensurePast(effectivePastId)}>
-										Retry
-									</button>
-								</div>
-							)}
-							{pastList !== null && dayGroups.length === 0 && <p className="ses-empty">No past sessions</p>}
-							{dayGroups.map(dg => (
-								<div key={dg.dayLabel}>
-									<div className="ses-day-label">{dg.dayLabel}</div>
-									{dg.projects.map(pg => {
-										const projectKey = `${dg.dayLabel}:${pg.cwd ?? ""}`;
-										const collapsed = collapsedProjects.has(projectKey);
-										return (
-											<div key={projectKey} className="ses-project-group">
-												{dg.projects.length > 1 && (
-													<button
-														type="button"
-														className="ses-project-toggle"
-														onClick={() => toggleProject(projectKey)}
-													>
-														<svg
-															className={`ses-project-chevron${collapsed ? "" : " ses-project-chevron--open"}`}
-															viewBox="0 0 12 12"
-															fill="currentColor"
-														>
-															<path d="M4 2l4 4-4 4z" />
-														</svg>
-														{pg.label}
-													</button>
-												)}
-												{!collapsed &&
-													pg.sessions.map(entry => (
-														<PastSessionRow
-															key={entry.id}
-															entry={entry}
-															pending={resumingId === entry.id}
-															onResume={id => handleResume(effectivePastId, id)}
-															onDelete={id => handleDeletePast(effectivePastId, id)}
-														/>
-													))}
-											</div>
-										);
-									})}
-								</div>
-							))}
-						</>
+			{pastView && (
+				<div className="ses-past-view">
+					{multi && (
+						<ServerPicker
+							label="Resume from"
+							list={serverList}
+							value={effectivePastId}
+							onChange={id => {
+								setPastServerId(id);
+								loadPastPage(id, query.trim());
+							}}
+						/>
 					)}
-				</>
+					<div className="ses-past-searchbar">
+						<input
+							type="search"
+							className="ses-cwd-input ses-past-search"
+							placeholder="Search past sessions"
+							aria-label="Search past sessions"
+							value={query}
+							onChange={e => setQuery(e.currentTarget.value)}
+						/>
+					</div>
+					{pastView.error && (
+						<div className="ses-unreachable">
+							<p className="ses-unreachable-reason">{pastView.error}</p>
+							<button
+								type="button"
+								className="ses-retry-btn"
+								onClick={() =>
+									pastView.sessions.length > 0 && pastView.next !== null
+										? loadPastPage(pastView.serverId, pastView.q, pastView.next)
+										: loadPastPage(pastView.serverId, pastView.q)
+								}
+							>
+								Retry
+							</button>
+						</div>
+					)}
+					{!pastView.loading && !pastView.error && dayGroups.length === 0 && (
+						<p className="ses-empty">{pastView.q ? "No matching sessions" : "No past sessions"}</p>
+					)}
+					{dayGroups.map(dg => (
+						<div key={dg.dayLabel} className="ses-day">
+							<div className="cc-lbl ses-day-label">{dg.dayLabel}</div>
+							<div className="ses-day-cards">
+								{dg.projects.map(pg => {
+									const projectKey = `${dg.dayLabel}:${pg.cwd ?? ""}`;
+									const collapsed = collapsedProjects.has(projectKey);
+									return (
+										<div key={projectKey} className="cc-tile ses-project-group">
+											<button
+												type="button"
+												className="cc-h ses-project-toggle"
+												onClick={() => toggleProject(projectKey)}
+												aria-expanded={!collapsed}
+											>
+												<span className="ses-project-name">{pg.label}</span>
+												<span className="ses-project-count">{pg.sessions.length}</span>
+												<ChevronRight
+													size={15}
+													className={`cc-go ses-project-chevron${collapsed ? "" : " ses-project-chevron--open"}`}
+												/>
+											</button>
+											{!collapsed &&
+												pg.sessions.map(entry => (
+													<PastSessionRow
+														key={entry.id}
+														entry={entry}
+														pending={resumingId === entry.id}
+														onResume={id => handleResume(effectivePastId, id)}
+														onDelete={id => handleDeletePast(effectivePastId, id)}
+													/>
+												))}
+										</div>
+									);
+								})}
+							</div>
+						</div>
+					))}
+					{pastView.loading && dayGroups.length === 0 && (
+						<p className="ses-loading">
+							<span className="ses-spin" aria-hidden="true" />
+							Loading past sessions…
+						</p>
+					)}
+					{!pastView.loading && !pastView.error && pastView.next === null && dayGroups.length > 0 && (
+						<p className="ses-empty ses-past-end">No more sessions</p>
+					)}
+					{/* The spinner doubles as the sentinel: it stays while older weeks exist, so a fast fetch never flashes blank. */}
+					{!pastView.error && pastView.next !== null && dayGroups.length > 0 && (
+						<div ref={setSentinel} className="ses-past-more" role="status" aria-label="Loading more sessions">
+							<span className="ses-spin ses-spin--lg" aria-hidden="true" />
+						</div>
+					)}
+				</div>
 			)}
 		</div>
 	);

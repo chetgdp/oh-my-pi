@@ -291,6 +291,7 @@ export async function handlePastRequest(
 	// GET /api/past -- list sessions
 	if (pathname === "/api/past") {
 		const all = url.searchParams.get("all") === "true";
+		if (all && (url.searchParams.has("days") || url.searchParams.has("q"))) return servePastPage(url, opts);
 		if (all) return serveCachedList(req, opts);
 		const cwd = url.searchParams.get("cwd") ?? opts.cwd;
 		const summaries = await listPastSessions({
@@ -324,6 +325,7 @@ export async function handlePastRequest(
 const PAST_CACHE_TTL_MS = 2_000;
 
 interface PastListBody {
+	summaries: PastSessionSummary[];
 	json: string;
 	etag: string;
 	gzip?: Uint8Array;
@@ -351,7 +353,7 @@ function cachedPastList(opts: HandlePastRequestOptions): Promise<PastListBody> {
 	const result = listPastSessions({ all: true, sessionsDir: opts.sessionsDir, storage: opts.storage }).then(
 		summaries => {
 			const json = JSON.stringify(summaries);
-			return { json, etag: `W/"${Bun.hash(json).toString(16)}"` };
+			return { summaries, json, etag: `W/"${Bun.hash(json).toString(16)}"` };
 		},
 	);
 	pastCache.set(opts, { at: now, generation: pastGeneration, result });
@@ -378,4 +380,58 @@ async function serveCachedList(req: Request, opts: HandlePastRequestOptions): Pr
 		return new Response(body.gzip, { headers });
 	}
 	return new Response(body.json, { headers });
+}
+
+const DAY_MS = 86_400_000;
+
+function newestFirst(a: PastSessionSummary, b: PastSessionSummary): number {
+	if (a.modifiedAt !== b.modifiedAt) return b.modifiedAt - a.modifiedAt;
+	return a.id < b.id ? 1 : a.id > b.id ? -1 : 0;
+}
+
+async function servePastPage(url: URL, opts: HandlePastRequestOptions): Promise<Response> {
+	const params = url.searchParams;
+	const q = params.get("q")?.trim().toLowerCase();
+	let days = 0;
+	let before = Date.now();
+	if (!q) {
+		const daysRaw = params.get("days");
+		days = Number(daysRaw);
+		if (!daysRaw || !Number.isInteger(days) || days <= 0 || days > 365) {
+			return Response.json({ error: "days must be a positive integer <= 365" }, { status: 400 });
+		}
+		const beforeRaw = params.get("before");
+		if (beforeRaw !== null) {
+			before = Number(beforeRaw);
+			if (beforeRaw.trim() === "" || !Number.isFinite(before)) {
+				return Response.json({ error: "before must be a finite number" }, { status: 400 });
+			}
+		}
+	}
+	const { summaries } = await cachedPastList(opts);
+	if (q) {
+		const sessions = summaries
+			.filter(
+				s =>
+					s.id.toLowerCase().includes(q) ||
+					s.cwd.toLowerCase().includes(q) ||
+					(s.name?.toLowerCase().includes(q) ?? false),
+			)
+			.sort(newestFirst);
+		return Response.json({ sessions, next: null });
+	}
+	let lower = before - days * DAY_MS;
+	let sessions = summaries.filter(s => s.modifiedAt >= lower && s.modifiedAt < before);
+	if (sessions.length === 0) {
+		let newestOlder = -Infinity;
+		for (const s of summaries) if (s.modifiedAt < lower && s.modifiedAt > newestOlder) newestOlder = s.modifiedAt;
+		if (newestOlder !== -Infinity) {
+			before = newestOlder + 1;
+			lower = before - days * DAY_MS;
+			sessions = summaries.filter(s => s.modifiedAt >= lower && s.modifiedAt < before);
+		}
+	}
+	sessions.sort(newestFirst);
+	const next = summaries.some(s => s.modifiedAt < lower) ? lower : null;
+	return Response.json({ sessions, next });
 }

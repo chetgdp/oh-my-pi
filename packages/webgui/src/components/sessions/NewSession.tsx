@@ -5,6 +5,7 @@ import type { SessionListApi } from "../../lib/sessions-api";
 import type { DirCompletion } from "../../server/dirs";
 import { notify } from "../../lib/notify";
 import { shortCwd } from "../../lib/session-groups";
+import { Check } from "lucide-react";
 
 export function NewSession(props: {
 	api: SessionListApi;
@@ -125,7 +126,6 @@ export function NewSession(props: {
 
 	return (
 		<div className="ses-new-form">
-			<h4 className="ses-new-form-title">New session</h4>
 			<div>
 				<input
 					type="text"
@@ -179,30 +179,53 @@ export function NewSession(props: {
 				)}
 			</div>
 			{dirs === null && recentCwds.length > 0 && (
-				<div className="ses-recent-cwds" role="listbox" aria-label="Recent folders">
-					{recentCwds.map(c => (
-						<button
-							key={c}
-							type="button"
-							role="option"
-							aria-selected={c === current}
-							className={`ses-recent-cwd${c === current ? " ses-recent-cwd--selected" : ""}`}
-							onClick={() => setCwd(c)}
-							disabled={pending}
-							title={c}
-						>
-							{shortCwd(c)}
-						</button>
-					))}
-				</div>
+				<>
+					<div className="cc-lbl">Recent</div>
+					<div className="ses-recent-cwds" role="listbox" aria-label="Recent folders">
+						{recentCwds.map(c => (
+							<button
+								key={c}
+								type="button"
+								role="option"
+								aria-selected={c === current}
+								className={`ses-recent-cwd${c === current ? " ses-recent-cwd--selected" : ""}`}
+								onClick={() => setCwd(c)}
+								disabled={pending}
+								title={c}
+							>
+								<span className="ses-recent-cwd-name">{shortCwd(c)}</span>
+								{c === current && <Check size={16} className="ses-recent-cwd-check" aria-hidden="true" />}
+							</button>
+						))}
+					</div>
+				</>
 			)}
-			<label
-				className="ses-omem-toggle"
-				title="One global chat: each message is a fresh request built from a summary view"
+			<div className="cc-lbl">Mode</div>
+			<div
+				className="cc-seg ses-mode-seg"
+				role="group"
+				aria-label="Session mode"
+				title="omem: one global chat; each message is a fresh request built from a summary view"
 			>
-				<input type="checkbox" checked={omem} onChange={e => setOmem(e.target.checked)} disabled={pending} /> omem
-				memory
-			</label>
+				<button
+					type="button"
+					className={omem ? "" : "cc-on"}
+					aria-pressed={!omem}
+					onClick={() => setOmem(false)}
+					disabled={pending}
+				>
+					Normal
+				</button>
+				<button
+					type="button"
+					className={omem ? "cc-on" : ""}
+					aria-pressed={omem}
+					onClick={() => setOmem(true)}
+					disabled={pending}
+				>
+					omem
+				</button>
+			</div>
 			<button type="button" className="ses-start-btn" onClick={handleStart} disabled={pending || !cwd.trim()}>
 				{pending ? "Starting..." : "Start"}
 			</button>

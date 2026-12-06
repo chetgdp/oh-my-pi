@@ -37,7 +37,7 @@ function entry(instanceId: string, name: string): LiveSessionEntry {
 function api(listLive: () => Promise<LiveSessionEntry[]>): SessionListApi {
 	return {
 		listLive,
-		listPast: async () => [],
+		listPastPage: async () => ({ sessions: [], next: null }),
 		launch: async () => ({ instanceId: "i", sessionId: "s", reused: false }),
 		resume: async () => ({ instanceId: "i", sessionId: "s", reused: false }),
 		shutdown: async () => {},

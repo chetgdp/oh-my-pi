@@ -338,3 +338,116 @@ describe("bare id resolution", () => {
 		);
 	});
 });
+
+describe("GET /api/past paging and search", () => {
+	const DAY = 86_400_000;
+	const NOW = Date.UTC(2026, 11, 5, 12);
+	let root: string;
+
+	beforeEach(() => {
+		root = fs.mkdtempSync(path.join(os.tmpdir(), "past-page-"));
+		fs.mkdirSync(path.join(root, "proj"));
+		invalidatePastSessions();
+	});
+
+	afterEach(() => {
+		fs.rmSync(root, { recursive: true, force: true });
+	});
+
+	function writeSession(id: string, modifiedAt: number, cwd = "/proj/x"): void {
+		const file = path.join(root, "proj", `2026-01-01T00-00-00-000Z_${id}.jsonl`);
+		const header = { type: "session", id, timestamp: "2026-01-01T00:00:00.000Z", cwd };
+		const msg = {
+			type: "message",
+			id: "m1",
+			parentId: null,
+			timestamp: "2026-01-01T00:00:01.000Z",
+			message: { role: "user", content: "hi" },
+		};
+		fs.writeFileSync(file, `${JSON.stringify(header)}\n${JSON.stringify(msg)}\n`);
+		fs.utimesSync(file, new Date(modifiedAt), new Date(modifiedAt));
+	}
+
+	async function get(query: string): Promise<Response> {
+		const url = new URL(`/api/past?all=true&${query}`, "http://localhost");
+		const resp = await handlePastRequest(new Request(url.href), url, { sessionsDir: root });
+		if (!resp) throw new Error("route not handled");
+		return resp;
+	}
+
+	async function page(query: string): Promise<{ sessions: PastSessionSummary[]; next: number | null }> {
+		const resp = await get(query);
+		expect(resp.status).toBe(200);
+		return (await resp.json()) as { sessions: PastSessionSummary[]; next: number | null };
+	}
+
+	it("returns the window newest-first with id tiebreak and a next cursor", async () => {
+		writeSession("aaa", NOW - DAY);
+		writeSession("bbb", NOW - DAY);
+		writeSession("ccc", NOW - 2 * DAY);
+		writeSession("edge", NOW - 7 * DAY);
+		writeSession("old", NOW - 7 * DAY - 1);
+		writeSession("future", NOW);
+		const res = await page(`days=7&before=${NOW}`);
+		expect(res.sessions.map(s => s.id)).toEqual(["bbb", "aaa", "ccc", "edge"]);
+		expect(res.next).toBe(NOW - 7 * DAY);
+		const last = await page(`days=7&before=${res.next}`);
+		expect(last.sessions.map(s => s.id)).toEqual(["old"]);
+		expect(last.next).toBeNull();
+	});
+
+	it("skips empty weeks to the next older non-empty window", async () => {
+		writeSession("recent", NOW - DAY);
+		writeSession("ancient", NOW - 30 * DAY);
+		writeSession("ancienter", NOW - 40 * DAY);
+		const first = await page(`days=7&before=${NOW}`);
+		expect(first.sessions.map(s => s.id)).toEqual(["recent"]);
+		const second = await page(`days=7&before=${first.next}`);
+		expect(second.sessions.map(s => s.id)).toEqual(["ancient"]);
+		expect(second.next).toBe(NOW - 30 * DAY + 1 - 7 * DAY);
+		const third = await page(`days=7&before=${second.next}`);
+		expect(third.sessions.map(s => s.id)).toEqual(["ancienter"]);
+		expect(third.next).toBeNull();
+	});
+
+	it("returns an empty page with next null when nothing is older", async () => {
+		writeSession("recent", NOW - DAY);
+		const res = await page(`days=7&before=${NOW - 2 * DAY}`);
+		expect(res).toEqual({ sessions: [], next: null });
+	});
+
+	it("q matches across all weeks case-insensitively and returns next null", async () => {
+		writeSession("match-new", NOW - DAY, "/work/Alpha");
+		writeSession("other", NOW - 2 * DAY, "/work/beta");
+		writeSession("match-old", NOW - 200 * DAY, "/work/alpha");
+		writeSession("ALPHA-id", NOW - 300 * DAY, "/work/gamma");
+		const res = await page(`q=${encodeURIComponent("  ALPHA ")}&days=7&before=${NOW}`);
+		expect(res.sessions.map(s => s.id)).toEqual(["match-new", "match-old", "ALPHA-id"]);
+		expect(res.next).toBeNull();
+	});
+
+	it("rejects bad days and before with 400", async () => {
+		for (const q of [
+			"days=0",
+			"days=-1",
+			"days=1.5",
+			"days=366",
+			"days=abc",
+			"days=7&before=abc",
+			"days=7&before=",
+		]) {
+			const resp = await get(q);
+			expect(resp.status).toBe(400);
+			expect(((await resp.json()) as { error: string }).error).toBeString();
+		}
+	});
+
+	it("without days or q the response is still a plain array", async () => {
+		writeSession("aaa", NOW - DAY);
+		const resp = await get("");
+		expect(resp.headers.get("etag")).toMatch(/^W\//);
+		const body = (await resp.json()) as PastSessionSummary[];
+		expect(Array.isArray(body)).toBe(true);
+		expect(body.map(s => s.id)).toEqual(["aaa"]);
+	});
+});

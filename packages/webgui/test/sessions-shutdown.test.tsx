@@ -28,7 +28,7 @@ const ENTRY: LiveSessionEntry = {
 function fakeApi(shutdown: (id: string) => Promise<void>): SessionListApi {
 	return {
 		listLive: async () => [ENTRY],
-		listPast: async () => [],
+		listPastPage: async () => ({ sessions: [], next: null }),
 		launch: async () => {
 			throw new Error("unused");
 		},

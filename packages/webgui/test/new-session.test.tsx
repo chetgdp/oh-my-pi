@@ -22,7 +22,7 @@ function fakeApi(calls: string[]): SessionListApi {
 	};
 	return {
 		listLive: unused,
-		listPast: unused,
+		listPastPage: unused,
 		launch: unused,
 		resume: unused,
 		shutdown: unused,

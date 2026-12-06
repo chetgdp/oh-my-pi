@@ -2,7 +2,8 @@ import "./dom-setup";
 import { win } from "./dom-setup";
 import { describe, expect, test } from "bun:test";
 import { SessionsScreen } from "../src/components/sessions/SessionsScreen";
-import type { SessionListApi } from "../src/lib/sessions-api";
+import type { PastSessionPage, SessionListApi } from "../src/lib/sessions-api";
+import type { PastSessionSummary } from "../src/server/past";
 import { localServers } from "./local-servers";
 import { createServerOperator } from "../src/lib/servers";
 import type { LiveSessionEntry } from "../src/server/live";
@@ -29,24 +30,31 @@ function liveEntry(instanceId: string, sessionName: string): LiveSessionEntry {
 	};
 }
 
-function fakeApi(live: LiveSessionEntry[]): SessionListApi & { pastCalls: number } {
-	const api = {
-		pastCalls: 0,
+interface PastOpts {
+	days?: number;
+	before?: number;
+	q?: string;
+}
+
+function pastEntry(id: string, name: string, cwd: string, modifiedAt: number): PastSessionSummary {
+	return { id, path: `/s/${id}.jsonl`, cwd, name, createdAt: 0, modifiedAt, messageCount: 3, firstUserMessage: null };
+}
+
+/** Serves the first page from `pages[0]`, then each `before` page in order; `q` returns `search`. */
+function fakeApi(
+	live: LiveSessionEntry[],
+	pages: PastSessionPage[] = [{ sessions: [pastEntry("old-1", "Old work", "/proj/old", 0)], next: null }],
+	search: PastSessionPage = { sessions: [], next: null },
+): SessionListApi & { pastCalls: PastOpts[] } {
+	const pastCalls: PastOpts[] = [];
+	return {
+		pastCalls,
 		listLive: async () => live,
-		listPast: async () => {
-			api.pastCalls++;
-			return [
-				{
-					id: "old-1",
-					path: "/s/old-1.jsonl",
-					cwd: "/proj/old",
-					name: "Old work",
-					createdAt: 0,
-					modifiedAt: 0,
-					messageCount: 3,
-					firstUserMessage: null,
-				},
-			];
+		listPastPage: async opts => {
+			pastCalls.push({ days: opts.days, before: opts.before, q: opts.q });
+			if (opts.q) return search;
+			const pageIndex = opts.before === undefined ? 0 : pastCalls.filter(c => c.before !== undefined).length;
+			return pages[pageIndex] ?? { sessions: [], next: null };
 		},
 		launch: async () => ({ instanceId: "i", sessionId: "s", reused: false }),
 		resume: async () => ({ instanceId: "i", sessionId: "s", reused: false }),
@@ -55,7 +63,28 @@ function fakeApi(live: LiveSessionEntry[]): SessionListApi & { pastCalls: number
 		listDirs: async () => [],
 		complete: async () => null,
 	};
-	return api;
+}
+
+/** Stands in for the browser IntersectionObserver so tests can scroll the sentinel into view. */
+const observers: Array<{ cb: (entries: Array<{ isIntersecting: boolean }>) => void; active: boolean }> = [];
+(globalThis as Record<string, unknown>)["IntersectionObserver"] = class {
+	#entry: { cb: (entries: Array<{ isIntersecting: boolean }>) => void; active: boolean };
+	constructor(cb: (entries: Array<{ isIntersecting: boolean }>) => void) {
+		this.#entry = { cb, active: false };
+		observers.push(this.#entry);
+	}
+	observe() {
+		this.#entry.active = true;
+	}
+	unobserve() {}
+	disconnect() {
+		this.#entry.active = false;
+	}
+};
+async function scrollToSentinel() {
+	await act(async () => {
+		for (const o of observers.filter(o => o.active)) o.cb([{ isIntersecting: true }]);
+	});
 }
 
 function mount(api: SessionListApi, variant: "page" | "sidebar") {
@@ -83,8 +112,8 @@ function mount(api: SessionListApi, variant: "page" | "sidebar") {
 		},
 	};
 }
-describe("SessionsScreen past sessions load on demand", () => {
-	test("mount, visibility and rename do not fetch past; Resume fetches once and lists rows", async () => {
+describe("SessionsScreen Resume view", () => {
+	test("mount, visibility and rename do not fetch past; Resume hides Live and requests days=7", async () => {
 		const api = fakeApi([liveEntry("a", "che"), liveEntry("b", "other")]);
 		const m = mount(api, "page");
 		await act(async () => m.render("che"));
@@ -92,45 +121,129 @@ describe("SessionsScreen past sessions load on demand", () => {
 			win.dispatchEvent(new win.Event("visibilitychange"));
 		});
 		await act(async () => m.render("Renamed"));
-		expect(api.pastCalls).toBe(0);
-		expect(m.container.textContent).not.toContain("Old work");
+		expect(api.pastCalls).toHaveLength(0);
+		expect(m.container.querySelector(".ses-live-grid")).not.toBeNull();
 
 		const resumeBtn = m.container.querySelector(".ses-resume-btn") as HTMLButtonElement | null;
 		await act(async () => resumeBtn?.click());
-		expect(api.pastCalls).toBe(1);
+		expect(api.pastCalls).toEqual([{ days: 7, before: undefined, q: undefined }]);
 		expect(m.container.textContent).toContain("Old work");
+		expect(m.container.querySelector(".ses-live-grid")).toBeNull();
+		expect(m.container.querySelector(".ses-past-search")?.getAttribute("placeholder")).toBe("Search past sessions");
+		expect(m.container.textContent).toContain("No more sessions");
 
-		// Once loaded, a rename refreshes past titles.
+		// While open, a rename refreshes past titles.
 		await act(async () => m.render("Renamed again"));
-		expect(api.pastCalls).toBe(2);
+		expect(api.pastCalls).toHaveLength(2);
+
+		await act(async () => resumeBtn?.click());
+		expect(m.container.querySelector(".ses-live-grid")).not.toBeNull();
+		expect(m.container.textContent).not.toContain("Old work");
 		m.unmount();
 	});
 
-	test("opening New session loads past cwds as suggestions", async () => {
+	test("sentinel loads the next page with before=next and stops when next is null", async () => {
+		const day = 86_400_000;
+		const api = fakeApi(
+			[liveEntry("a", "che")],
+			[
+				{ sessions: [pastEntry("w1", "Week one", "/p/a", 10 * day)], next: 9 * day },
+				{
+					sessions: [pastEntry("w1", "Week one", "/p/a", 10 * day), pastEntry("w2", "Week two", "/p/b", 3 * day)],
+					next: 2 * day,
+				},
+				{ sessions: [pastEntry("w3", "Week three", "/p/c", day)], next: null },
+			],
+		);
+		const m = mount(api, "page");
+		await act(async () => m.render("che"));
+		await act(async () => (m.container.querySelector(".ses-resume-btn") as HTMLButtonElement | null)?.click());
+		expect(m.container.textContent).not.toContain("No more sessions");
+
+		await scrollToSentinel();
+		expect(api.pastCalls[1]).toEqual({ days: 7, before: 9 * day, q: undefined });
+		const text = m.container.textContent ?? "";
+		expect(text).toContain("Week two");
+		expect(text.split("Week one").length - 1).toBe(1);
+
+		await scrollToSentinel();
+		expect(api.pastCalls[2]).toEqual({ days: 7, before: 2 * day, q: undefined });
+		expect(m.container.textContent).toContain("Week three");
+		expect(m.container.textContent).toContain("No more sessions");
+
+		await scrollToSentinel();
+		expect(api.pastCalls).toHaveLength(3);
+		m.unmount();
+	});
+
+	test("search sends q after the debounce and replaces results", async () => {
+		const api = fakeApi([liveEntry("a", "che")], undefined, {
+			sessions: [pastEntry("hit", "Found it", "/p/x", 5)],
+			next: null,
+		});
+		const m = mount(api, "page");
+		await act(async () => m.render("che"));
+		await act(async () => (m.container.querySelector(".ses-resume-btn") as HTMLButtonElement | null)?.click());
+		const input = m.container.querySelector(".ses-past-search");
+		await act(async () => {
+			Object.getOwnPropertyDescriptor(win.HTMLInputElement.prototype, "value")!.set!.call(input, " found ");
+			input?.dispatchEvent(new win.Event("input", { bubbles: true }));
+		});
+		expect(api.pastCalls).toHaveLength(1);
+		await act(async () => {
+			await Bun.sleep(300);
+		});
+		expect(api.pastCalls[1]).toEqual({ days: undefined, before: undefined, q: "found" });
+		expect(m.container.textContent).toContain("Found it");
+		expect(m.container.textContent).not.toContain("Old work");
+		m.unmount();
+	});
+
+	test("opening New session derives recent cwds from the first weekly page", async () => {
 		const api = fakeApi([liveEntry("a", "che")]);
 		const m = mount(api, "page");
 		await act(async () => m.render("che"));
-		expect(api.pastCalls).toBe(0);
+		expect(api.pastCalls).toHaveLength(0);
 
 		const newBtn = m.container.querySelector('[aria-label="New session"]') as HTMLButtonElement | null;
 		await act(async () => newBtn?.click());
-		expect(api.pastCalls).toBe(1);
+		expect(api.pastCalls).toEqual([{ days: 7, before: undefined, q: undefined }]);
 		const options = Array.from(m.container.querySelectorAll(".ses-recent-cwd")).map(o => o.getAttribute("title"));
 		expect(options).toEqual(["/tmp", "/proj/old"]);
 		m.unmount();
 	});
 
-	test("sidebar header Resume loads past on demand", async () => {
+	test("header panels are exclusive: opening New closes Resume and opening Resume closes New", async () => {
+		const api = fakeApi([liveEntry("a", "che")]);
+		const m = mount(api, "page");
+		await act(async () => m.render("che"));
+		const resumeBtn = m.container.querySelector(".ses-resume-btn") as HTMLButtonElement | null;
+		const newBtn = m.container.querySelector('[aria-label="New session"]') as HTMLButtonElement | null;
+
+		await act(async () => resumeBtn?.click());
+		expect(m.container.querySelector(".ses-past-view")).not.toBeNull();
+		await act(async () => newBtn?.click());
+		expect(m.container.querySelector(".ses-new-form")).not.toBeNull();
+		expect(m.container.querySelector(".ses-past-view")).toBeNull();
+
+		await act(async () => resumeBtn?.click());
+		expect(m.container.querySelector(".ses-past-view")).not.toBeNull();
+		expect(m.container.querySelector(".ses-new-form")).toBeNull();
+		m.unmount();
+	});
+
+	test("sidebar header Resume opens the Resume view", async () => {
 		const api = fakeApi([liveEntry("a", "che")]);
 		const m = mount(api, "sidebar");
 		await act(async () => m.render("che"));
-		expect(api.pastCalls).toBe(0);
+		expect(api.pastCalls).toHaveLength(0);
 		expect(m.container.querySelector(".ses-cwd-input")).toBeNull();
 
 		const resumeBtn = m.container.querySelector(".ses-sidebar-head .ses-resume-btn") as HTMLButtonElement | null;
 		await act(async () => resumeBtn?.click());
-		expect(api.pastCalls).toBe(1);
+		expect(api.pastCalls).toHaveLength(1);
 		expect(m.container.textContent).toContain("Old work");
+		expect(m.container.querySelector(".ses-live-grid")).toBeNull();
 		m.unmount();
 	});
 
@@ -158,7 +271,7 @@ describe("SessionsScreen error and unreachable state", () => {
 				}
 				return [liveEntry("inst-1", "Recovered Session")];
 			},
-			listPast: async () => [],
+			listPastPage: async () => ({ sessions: [], next: null }),
 			launch: async () => ({ instanceId: "i", sessionId: "s", reused: false }),
 			resume: async () => ({ instanceId: "i", sessionId: "s", reused: false }),
 			shutdown: async () => {},

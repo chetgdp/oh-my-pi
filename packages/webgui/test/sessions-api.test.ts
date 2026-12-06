@@ -49,20 +49,20 @@ describe("createSessionsApi", () => {
 		expect(calls[0].method).toBe("GET");
 	});
 
-	it("listPast hits GET /api/past with query params", async () => {
-		const data = [{ id: "s1" }];
-		const { fetch: f, calls } = fakeFetch(200, data);
+	it("listPastPage sends the weekly window params", async () => {
+		const page = { sessions: [], next: 123 };
+		const { fetch: f, calls } = fakeFetch(200, page);
 		const api = createSessionsApi("http://localhost:8081", f);
-		await api.listPast({ cwd: "/foo", all: true });
-		expect(calls[0].url).toBe("http://localhost:8081/api/past?cwd=%2Ffoo&all=true");
+		expect(await api.listPastPage({ days: 7, before: 1000 })).toEqual(page);
+		expect(calls[0].url).toBe("http://localhost:8081/api/past?all=true&days=7&before=1000");
 		expect(calls[0].method).toBe("GET");
 	});
 
-	it("listPast omits absent params", async () => {
-		const { fetch: f, calls } = fakeFetch(200, []);
+	it("listPastPage sends q and omits absent params", async () => {
+		const { fetch: f, calls } = fakeFetch(200, { sessions: [], next: null });
 		const api = createSessionsApi("http://localhost:8081", f);
-		await api.listPast({});
-		expect(calls[0].url).toBe("http://localhost:8081/api/past");
+		await api.listPastPage({ q: "foo bar" });
+		expect(calls[0].url).toBe("http://localhost:8081/api/past?all=true&q=foo+bar");
 	});
 
 	it("launch hits POST /api/launch with JSON body", async () => {

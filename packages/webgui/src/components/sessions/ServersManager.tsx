@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { ReactNode } from "react";
+import { Trash2 } from "lucide-react";
 import type { ServerOperator, ServerEntry, ServerStatus } from "../../lib/servers";
 import { LOCAL_SERVER_ID } from "../../lib/servers";
 
@@ -27,7 +28,7 @@ export function ServersManager(props: {
 
 	return (
 		<div className="ses-new-form ses-servers">
-			<p className="ses-new-form-title">Servers</p>
+			<div className="cc-lbl">Servers</div>
 			<ul className="ses-servers-list">
 				{list.map(s => (
 					<li key={s.id} className="ses-servers-item">
@@ -36,26 +37,32 @@ export function ServersManager(props: {
 							aria-hidden="true"
 						/>
 						{s.id === LOCAL_SERVER_ID ? (
-							<span className="ses-servers-name">{s.name} (this page)</span>
+							<span className="ses-servers-text">
+								<span className="ses-servers-name">{s.name}</span>
+								<span className="ses-servers-url">this page</span>
+							</span>
 						) : (
 							<>
-								<input
-									className="ses-cwd-input ses-servers-rename"
-									defaultValue={s.name}
-									aria-label={`Name for ${s.url}`}
-									onBlur={e => servers.rename(s.id, e.currentTarget.value)}
-									onKeyDown={e => {
-										if (e.key === "Enter") e.currentTarget.blur();
-									}}
-								/>
-								<span className="ses-servers-url">{s.url}</span>
+								<span className="ses-servers-text">
+									<input
+										className="ses-servers-rename"
+										defaultValue={s.name}
+										aria-label={`Name for ${s.url}`}
+										onBlur={e => servers.rename(s.id, e.currentTarget.value)}
+										onKeyDown={e => {
+											if (e.key === "Enter") e.currentTarget.blur();
+										}}
+									/>
+									<span className="ses-servers-url">{s.url}</span>
+								</span>
 								<button
 									type="button"
-									className="ses-retry-btn"
+									className="ses-trash-btn"
 									onClick={() => servers.remove(s.id)}
 									aria-label={`Remove ${s.name}`}
+									title={`Remove ${s.name}`}
 								>
-									Remove
+									<Trash2 size={17} aria-hidden="true" />
 								</button>
 							</>
 						)}
@@ -69,6 +76,7 @@ export function ServersManager(props: {
 					submit();
 				}}
 			>
+				<div className="cc-lbl">Add server</div>
 				<input
 					className="ses-cwd-input"
 					placeholder="https://host.tailnet.ts.net"
@@ -86,7 +94,7 @@ export function ServersManager(props: {
 					onChange={e => setName(e.currentTarget.value)}
 					aria-label="Server name"
 				/>
-				<button type="submit" className="ses-retry-btn" disabled={!url.trim()}>
+				<button type="submit" className="ses-start-btn" disabled={!url.trim()}>
 					Add server
 				</button>
 				{error && <p className="ses-unreachable-reason">{error}</p>}
