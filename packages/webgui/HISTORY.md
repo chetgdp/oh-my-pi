@@ -1631,3 +1631,5 @@ TUI focus-agent parity: a subagent's session renders in the main transcript view
 - With the keyboard up the nested sheet runs down to the keyboard (`--viewport-height`) and its top follows `--viewport-offset` like `.sh-app`; before, it stopped short of the composer and the transcript showed through the gap.
 - On touch, while the keyboard is up the picker hides Thinking and Scope so search, kind tabs and the model list get the room; before, the fixed settings left the list no height and no model could be picked.
 - Pull lip dead after a pill retract is fixed; removed from TASK.md.
+- Queued steer and follow-up bubbles sit in `.tr-item` like other rows, so they keep the 12px side inset.
+- "Steer delivered" marker removed; the queued bubble disappearing is enough. `nextDeliveredSteers` and its test removed.

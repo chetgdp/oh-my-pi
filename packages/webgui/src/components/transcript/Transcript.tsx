@@ -264,58 +264,39 @@ export interface TranscriptQueue {
 
 const EMPTY_QUEUE: TranscriptQueue = { steering: [], followUp: [] };
 
-/**
- * Steering texts delivered during the current turn: entries that left the
- * steering queue while streaming accumulate; everything clears at turn end.
- */
-export function nextDeliveredSteers(
-	prevSteering: readonly string[],
-	nextSteering: readonly string[],
-	delivered: readonly string[],
-	streaming: boolean,
-): readonly string[] {
-	if (!streaming) return delivered.length === 0 ? delivered : [];
-	const left = prevSteering.filter(text => !nextSteering.includes(text));
-	return left.length === 0 ? delivered : [...delivered, ...left];
-}
-
 export interface QueueTailProps {
 	queue: TranscriptQueue;
-	delivered: readonly string[];
 	onRemoveQueued?: (message: string, queue: QueueKind) => void;
 	/** Same resize-observer ref as transcript rows, so tail changes keep a scrolled-up reader in place. */
 	rowRef?: (node: HTMLDivElement | null) => () => void;
 }
 
-/** Delivered-steer markers and dashed queued bubbles rendered after the last row. */
-export function QueueTail({ queue, delivered, onRemoveQueued, rowRef }: QueueTailProps): ReactNode {
+/** Dashed queued bubbles rendered after the last row. */
+export function QueueTail({ queue, onRemoveQueued, rowRef }: QueueTailProps): ReactNode {
 	const bubble = (text: string, kind: QueueKind, index: number): ReactNode => (
-		<div key={`q-${kind}-${index}`} ref={rowRef} className="tr-row tr-row--queued" data-queue={kind}>
-			<div className="tr-queued">
-				<span className="tr-queued-body">
-					<small className="tr-queued-label">
-						{kind === "steering" ? "Steer · next tool boundary" : "Queued · sends after this turn"}
-					</small>
-					{text}
-				</span>
-				<button
-					type="button"
-					className="tr-queued-remove"
-					aria-label="Remove queued message"
-					onClick={() => onRemoveQueued?.(text, kind)}
-				>
-					✕
-				</button>
+		<div key={`q-${kind}-${index}`} ref={rowRef} className="tr-item">
+			<div className="tr-row tr-row--queued" data-queue={kind}>
+				<div className="tr-queued">
+					<span className="tr-queued-body">
+						<small className="tr-queued-label">
+							{kind === "steering" ? "Steer · next tool boundary" : "Queued · sends after this turn"}
+						</small>
+						{text}
+					</span>
+					<button
+						type="button"
+						className="tr-queued-remove"
+						aria-label="Remove queued message"
+						onClick={() => onRemoveQueued?.(text, kind)}
+					>
+						✕
+					</button>
+				</div>
 			</div>
 		</div>
 	);
 	return (
 		<>
-			{delivered.map((text, i) => (
-				<div key={`d-${i}`} ref={rowRef} className="tr-row tr-row--marker" title={text}>
-					<span className="tr-marker">Steer delivered</span>
-				</div>
-			))}
 			{queue.steering.map((t, i) => bubble(t, "steering", i))}
 			{queue.followUp.map((t, i) => bubble(t, "followUp", i))}
 		</>
@@ -345,13 +326,6 @@ export function TranscriptView({
 	const results = useMemo(() => extractToolResults(entries), [entries]);
 
 	const isWorking = working || streaming;
-	const prevSteeringRef = useRef(queue.steering);
-	const [delivered, setDelivered] = useState<readonly string[]>([]);
-	useEffect(() => {
-		const prev = prevSteeringRef.current;
-		prevSteeringRef.current = queue.steering;
-		setDelivered(d => nextDeliveredSteers(prev, queue.steering, d, isWorking));
-	}, [queue.steering, isWorking]);
 	const items = useMemo(
 		() => flattenEntries(entries, results, activeTools, live, isWorking, pendingUser, entryKeys),
 		[entries, results, activeTools, live, isWorking, pendingUser, entryKeys],
@@ -731,7 +705,7 @@ export function TranscriptView({
 						rowRef={rowRef}
 					/>
 				))}
-				<QueueTail queue={queue} delivered={delivered} onRemoveQueued={onRemoveQueued} rowRef={rowRef} />
+				<QueueTail queue={queue} onRemoveQueued={onRemoveQueued} rowRef={rowRef} />
 			</div>
 		</div>
 	);

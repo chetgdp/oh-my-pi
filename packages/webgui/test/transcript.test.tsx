@@ -10,7 +10,6 @@ import {
 	QueueTail,
 	TranscriptView,
 	flattenEntries,
-	nextDeliveredSteers,
 } from "../src/components/transcript/Transcript";
 import { dataUrlToImage } from "../src/lib/session-actions";
 
@@ -215,7 +214,7 @@ describe("TranscriptView queued messages", () => {
 
 	it("✕ calls onRemoveQueued with the message and queue kind", () => {
 		const calls: Array<[string, string]> = [];
-		const tree = QueueTail({ queue, delivered: [], onRemoveQueued: (m, q) => calls.push([m, q]) });
+		const tree = QueueTail({ queue, onRemoveQueued: (m, q) => calls.push([m, q]) });
 		const clicks: Array<() => void> = [];
 		const walk = (node: unknown): void => {
 			if (Array.isArray(node)) return node.forEach(walk);
@@ -231,14 +230,5 @@ describe("TranscriptView queued messages", () => {
 			["steer now", "steering"],
 			["later msg", "followUp"],
 		]);
-	});
-
-	it("marks a steering message delivered after it leaves the queue mid-turn", () => {
-		const delivered = nextDeliveredSteers(["a", "b"], ["b"], [], true);
-		expect(delivered).toEqual(["a"]);
-		const html = renderToStaticMarkup(<QueueTail queue={{ steering: ["b"], followUp: [] }} delivered={delivered} />);
-		expect(html).toContain("Steer delivered");
-		expect(nextDeliveredSteers(["b"], ["b"], delivered, true)).toBe(delivered);
-		expect(nextDeliveredSteers(["b"], [], delivered, false)).toEqual([]);
 	});
 });
