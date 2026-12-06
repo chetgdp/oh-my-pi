@@ -162,26 +162,9 @@
 	box-shadow: none;
 }
 
-.ses-row.ses-row--live .ses-row-name {
-	color: var(--fg-muted);
-}
-
+/* Current card: background change only. */
 .ses-row.ses-row--live.ses-row--current {
-	position: relative;
-	border-color: var(--border-strong);
 	background: var(--bg-selected);
-}
-
-/* A pseudo-element, not an inset shadow: the row button's hover fill would paint over a shadow. */
-.ses-row.ses-row--live.ses-row--current::before {
-	content: "";
-	position: absolute;
-	inset: 0 auto 0 0;
-	z-index: 1;
-	width: 3px;
-	border-radius: var(--radius) 0 0 var(--radius);
-	background: var(--fg);
-	pointer-events: none;
 }
 
 @media (pointer: fine) {
@@ -192,10 +175,6 @@
 	.ses-row--live.ses-row--current .ses-row-main:hover {
 		background: none;
 	}
-}
-
-.ses-row.ses-row--live.ses-row--current .ses-row-name {
-	color: var(--fg);
 }
 
 .ses-row.ses-row--live.ses-row--current .ses-busy-dot {
@@ -369,19 +348,19 @@ nav.ses-rail {
 
 .ses-unread {
 	position: absolute;
-	top: 10px;
-	right: 10px;
+	top: 8px;
+	right: 8px;
 	box-sizing: border-box;
-	min-width: 20px;
-	height: 20px;
+	min-width: 22px;
+	height: 22px;
 	padding: 0 6px;
-	border-radius: 10px;
+	border-radius: 7px;
 	background: var(--err);
 	color: var(--bg);
 	font-family: var(--font-ui);
 	font-size: calc(13px * var(--font-scale));
 	font-weight: 700;
-	line-height: 20px;
+	line-height: 22px;
 	text-align: center;
 	font-variant-numeric: tabular-nums;
 }
@@ -430,6 +409,12 @@ nav.ses-rail {
 	border: 1px solid color-mix(in oklch, var(--ok) 30%, transparent);
 }
 
+.ses-badge--tui {
+	background: var(--kind-tui-muted);
+	color: var(--kind-tui);
+	border: 1px solid color-mix(in oklch, var(--kind-tui) 30%, transparent);
+}
+
 .ses-row-meta {
 	display: flex;
 	flex-wrap: wrap;
@@ -459,43 +444,116 @@ nav.ses-rail {
 	flex-shrink: 0;
 }
 
-.ses-row-name .ses-busy-dot {
-	margin-right: 8px;
-	vertical-align: middle;
+.ses-row--live {
+	position: relative;
+	border-radius: 16px;
 }
 
 .ses-row--live .ses-row-main {
+	gap: 4px;
+	padding: 10px 14px;
+	border-radius: 16px;
+}
+
+/* Status line: dot, kind badges, model. Right room clears the unread badge. */
+.ses-live-status {
+	display: flex;
+	align-items: center;
 	gap: 6px;
-	padding: 12px 14px;
+	min-width: 0;
+	min-height: 18px;
+	padding-right: 34px;
+	overflow: hidden;
+	white-space: nowrap;
+	font-size: calc(12px * var(--font-scale));
+	color: var(--fg-muted);
 }
 
-.ses-row--live {
-	position: relative;
+.ses-live-status .ses-busy-dot {
+	width: 7px;
+	height: 7px;
+	margin-right: 2px;
 }
 
-/* Room for the unread badge top-right and the Stop pill bottom-right. */
+.ses-live-status .ses-badge {
+	flex: none;
+	margin-left: 0;
+	padding: 2px 7px;
+	border: none;
+	border-radius: 999px;
+	letter-spacing: 0.04em;
+	font-variant-caps: normal;
+	text-transform: uppercase;
+}
+
+/* Uppercase has no descenders, so the default line box leaves extra room under the letters. */
+@supports (text-box: trim-both cap alphabetic) {
+	.ses-live-status .ses-badge {
+		padding: 4px 7px;
+		text-box: trim-both cap alphabetic;
+	}
+}
+
+.ses-live-sep {
+	flex: none;
+	color: var(--fg-faint);
+}
+
+.ses-live-model {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	font-weight: 700;
+	color: var(--fg);
+}
+
 .ses-row--live .ses-row-name {
-	padding-right: 32px;
+	display: -webkit-box;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 2;
+	font-weight: 600;
 }
 
+/* Meta line: one line; right room clears the stop button. */
 .ses-row--live .ses-row-meta {
-	padding-right: 64px;
+	display: block;
+	padding-right: 28px;
+	white-space: nowrap;
+	text-overflow: ellipsis;
 }
 
 .ses-row--live .ses-menu-btn {
 	position: absolute;
-	bottom: 10px;
-	right: 10px;
-	min-width: 0;
-	height: 28px;
-	padding: 0 10px;
+	bottom: 8px;
+	right: 8px;
+	box-sizing: border-box;
+	min-width: 22px;
+	width: 22px;
+	height: 22px;
+	padding: 0;
 	border: 1px solid var(--border);
-	border-radius: 6px;
+	border-radius: 7px;
+	background: var(--bg-raised);
+	color: var(--fg);
 	font-size: calc(12px * var(--font-scale));
+	font-weight: 600;
 }
 
-.ses-row--live .ses-menu-btn--armed {
+/* Invisible ~41px hit area for touch. It stops at the card edge: overflow below a card in the
+ * desktop column flow lets the engine split the card and push its bottom into the next column. */
+.ses-row--live .ses-menu-btn::after {
+	content: "";
+	position: absolute;
+	inset: -11px -8px -8px -11px;
+}
+
+.ses-row--live .ses-menu-btn--armed,
+.ses-row--live .ses-menu-btn--armed:hover {
+	width: auto;
+	padding: 0 8px;
 	border-color: var(--err);
+	background: var(--err);
+	color: var(--bg);
 }
 
 .ses-recap {
@@ -534,40 +592,8 @@ nav.ses-rail {
 	}
 
 	.ses-page .ses-live-grid .ses-row {
-		position: relative;
 		margin-bottom: 12px;
 		break-inside: avoid;
-		border-radius: 10px;
-	}
-
-	.ses-page .ses-live-grid .ses-row-main {
-		gap: 10px;
-		padding: 14px 16px;
-		border-radius: 10px;
-	}
-
-	.ses-page .ses-live-grid .ses-row-meta {
-		margin-top: auto;
-	}
-
-	.ses-page .ses-live-grid .ses-row-name {
-		display: -webkit-box;
-		-webkit-box-orient: vertical;
-		-webkit-line-clamp: 2;
-		padding-right: 32px;
-		font-size: calc(15px * var(--font-scale));
-		font-weight: 600;
-	}
-
-	.ses-page .ses-live-grid .ses-recap {
-		padding: 8px 10px;
-		border-left: none;
-		border-radius: 6px;
-		background: var(--bg-inset);
-	}
-
-	.ses-page .ses-live-grid .ses-row-meta {
-		gap: 4px 10px;
 	}
 
 	/* Past project cards follow the live cards' column flow so wide pages do not stretch one row across. */

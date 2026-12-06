@@ -69,7 +69,7 @@ describe("LiveSessionRow", () => {
 		expect(html).toContain("ses-row--current");
 	});
 
-	it("shows Stop button in unarmed state", () => {
+	it("shows the power icon stop button in unarmed state", () => {
 		const html = renderToStaticMarkup(
 			createElement(LiveSessionRow, {
 				entry: LIVE_ENTRY,
@@ -78,8 +78,28 @@ describe("LiveSessionRow", () => {
 				onShutdown: noop,
 			}),
 		);
-		expect(html).toContain("Stop");
-		expect(html).not.toContain("Confirm?");
+		expect(html).toContain('aria-label="Shut down"');
+		expect(html).toMatch(/class="ses-menu-btn"[^>]*><svg/);
+		expect(html).not.toContain("Stop?");
+		expect(html).not.toContain("ses-menu-btn--armed");
+	});
+
+	it("renders reply count in the meta line and omits it when unknown", () => {
+		const render = (entry: LiveSessionEntry): string =>
+			renderToStaticMarkup(createElement(LiveSessionRow, { entry, current: false, onAttach: noop, onShutdown: noop }));
+		expect(render({ ...LIVE_ENTRY, assistantCount: 42 })).toContain("42 replies");
+		expect(render({ ...LIVE_ENTRY, assistantCount: 1 })).toContain("1 reply");
+		expect(render({ ...LIVE_ENTRY, assistantCount: 1 })).not.toContain("1 replies");
+		expect(render({ ...LIVE_ENTRY, assistantCount: null })).not.toContain("repl");
+	});
+
+	it("puts the model in the status line and omits it with its separator when null", () => {
+		const render = (entry: LiveSessionEntry): string =>
+			renderToStaticMarkup(createElement(LiveSessionRow, { entry, current: false, onAttach: noop, onShutdown: noop }));
+		expect(render(LIVE_ENTRY)).toContain('<span class="ses-live-model">claude-opus-4</span>');
+		const noModel = render({ ...LIVE_ENTRY, model: null });
+		expect(noModel).not.toContain("ses-live-model");
+		expect(noModel).not.toContain("ses-live-sep");
 	});
 
 	it("does not use alert or confirm dialogs", () => {
@@ -132,7 +152,7 @@ describe("LiveSessionRow", () => {
 		expect(html).toContain("ses-badge--omem");
 	});
 
-	it("omits both badges for a non-omem TUI session", () => {
+	it("renders the tui badge for a non-omem TUI session", () => {
 		const htmlCli = renderToStaticMarkup(
 			createElement(LiveSessionRow, {
 				entry: { ...LIVE_ENTRY, origin: "cli" },
@@ -141,6 +161,7 @@ describe("LiveSessionRow", () => {
 				onShutdown: noop,
 			}),
 		);
+		expect(htmlCli).toContain("ses-badge--tui");
 		expect(htmlCli).not.toContain("ses-badge--host");
 		expect(htmlCli).not.toContain("ses-badge--omem");
 	});

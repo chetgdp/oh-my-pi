@@ -61,13 +61,14 @@ async function mountAndStop(api: SessionListApi, onShutdown: (id: string) => voi
 			<SessionsScreen servers={localServers(api)} variant="sidebar" currentInstanceId="inst-1" onAttach={() => {}} onShutdown={onShutdown} />,
 		);
 	});
-	const stop = (): HTMLButtonElement | undefined =>
-		[...container.querySelectorAll("button")].find(b => /^(Stop|Confirm\?)$/.test(b.textContent?.trim() ?? "")) as
-			| HTMLButtonElement
-			| undefined;
-	// Stop arms on the first tap and fires on the second.
-	await act(async () => stop()!.click());
-	await act(async () => stop()!.click());
+	const stop = (): HTMLButtonElement =>
+		container.querySelector(".ses-row--live .ses-menu-btn") as unknown as HTMLButtonElement;
+	// Power arms on the first tap ("Stop?") and fires on the second.
+	expect(stop().getAttribute("aria-label")).toBe("Shut down");
+	await act(async () => stop().click());
+	expect(stop().textContent?.trim()).toBe("Stop?");
+	expect(stop().getAttribute("aria-label")).toBe("Confirm shut down");
+	await act(async () => stop().click());
 }
 
 describe("SessionsScreen stop", () => {

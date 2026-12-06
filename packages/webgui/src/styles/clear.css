@@ -114,6 +114,11 @@ html.ui-clear .ses-page {
 	--fg-faint: var(--clear-fg-dim);
 	--border: color-mix(in oklab, var(--clear-fg) 22%, transparent);
 	--bg-hover: color-mix(in oklab, var(--world-horizon) 18%, transparent);
+	/* Status hues pulled toward the ink (as in clear-screens.css) so they read on either ink. */
+	--ok: color-mix(in oklab, rgb(40 190 90) 55%, var(--clear-fg));
+	--err: color-mix(in oklab, rgb(240 70 60) 55%, var(--clear-fg));
+	--kind-tui: color-mix(in oklab, rgb(240 120 30) 55%, var(--clear-fg));
+	--kind-tui-muted: color-mix(in oklab, rgb(240 120 30) 18%, transparent);
 	color: var(--clear-fg);
 	text-shadow: var(--clear-halo);
 	font-variant-numeric: tabular-nums;
@@ -145,13 +150,14 @@ html.ui-clear .ses-page :is(svg, .ses-spin) {
 	filter: var(--clear-icon-shadow);
 }
 
-/* Clear glass: live cards. */
+/* Clear glass: live cards, the same glass step as .cc-tile. */
 html.ui-clear .ses-page .ses-row.ses-row--live {
 	border: var(--clear-glass-border);
 	border-top-color: var(--clear-glass-border-lit);
 	border-radius: var(--clear-glass-radius);
 	background: var(--clear-glass-bg);
 	box-shadow: var(--clear-glass-shadow);
+	color: var(--clear-fg);
 }
 
 /* The open session: an accent wash laid over the same glass, so it stays clear rather than filled. */
@@ -161,8 +167,44 @@ html.ui-clear .ses-page .ses-row.ses-row--live.ses-row--current {
 	border-top-color: var(--clear-glass-border-lit);
 }
 
-html.ui-clear .ses-page .ses-row.ses-row--live.ses-row--current::before {
-	display: none;
+/* Status line: ink text on the halo; the separator dims via opacity, not a faint hue. */
+html.ui-clear .ses-page .ses-live-status,
+html.ui-clear .ses-page .ses-live-model,
+html.ui-clear .ses-page .ses-row-meta {
+	color: var(--clear-fg);
+}
+html.ui-clear .ses-page .ses-live-sep {
+	color: var(--clear-fg);
+	opacity: 0.6;
+}
+html.ui-clear .ses-page .ses-busy-dot {
+	background: var(--clear-fg-dim);
+}
+html.ui-clear .ses-page .ses-row--current .ses-busy-dot {
+	background: var(--ok);
+}
+
+/* TUI badge: hue pulled toward the ink keeps text contrast; the tinted rim names the kind. */
+html.ui-clear .ses-page .ses-badge.ses-badge--tui {
+	border-color: var(--kind-tui);
+	background: var(--kind-tui-muted);
+	color: var(--clear-fg);
+}
+
+/* Corner pills: solid fills with halo-colour labels (theme independent, as .cc-tgl.cc-on). */
+html.ui-clear .ses-page .ses-unread {
+	background: var(--err);
+	color: var(--clear-halo-c);
+	text-shadow: none;
+}
+html.ui-clear .ses-page .ses-row--live .ses-menu-btn.ses-menu-btn--armed {
+	border: 1.5px solid var(--err);
+	background: var(--err);
+	color: var(--clear-halo-c);
+	text-shadow: none;
+}
+html.ui-clear .ses-page .ses-row--live .ses-menu-btn--armed svg {
+	filter: none;
 }
 
 html.ui-clear .ses-page :is(.ses-row-name, .ses-row--past .ses-row-name, .ses-row.ses-row--live .ses-row-name) {

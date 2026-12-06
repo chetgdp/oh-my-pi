@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import type { LiveSessionEntry } from "../../server/live";
 import type { PastSessionSummary } from "../../server/past";
-import { Trash2 } from "lucide-react";
+import { Power, Trash2 } from "lucide-react";
 import { displayName, shortCwd } from "../../lib/session-groups";
 
 function relativeTime(ts: number): string {
@@ -63,12 +63,24 @@ export function LiveSessionRow(props: {
 	return (
 		<div className={`ses-row ses-row--live${current ? " ses-row--current" : ""}`}>
 			<button type="button" className="ses-row-main" onClick={() => onAttach(entry.instanceId)}>
-				<span className="ses-row-name">
+				<span className="ses-live-status">
 					<span className="ses-busy-dot" title="running" />
-					{name}
-					{entry.origin === "host" && <span className="ses-badge ses-badge--host">host</span>}
+					{entry.origin === "host" ? (
+						<span className="ses-badge ses-badge--host">host</span>
+					) : (
+						<span className="ses-badge ses-badge--tui">tui</span>
+					)}
 					{entry.omem && <span className="ses-badge ses-badge--omem">omem</span>}
+					{entry.model ? (
+						<>
+							<span className="ses-live-sep" aria-hidden="true">
+								·
+							</span>
+							<span className="ses-live-model">{entry.model}</span>
+						</>
+					) : null}
 				</span>
+				<span className="ses-row-name">{name}</span>
 				{entry.recap ? (
 					<span className="ses-recap">
 						<span className="ses-recap-text">{entry.recap.text}</span>
@@ -77,8 +89,10 @@ export function LiveSessionRow(props: {
 				) : null}
 				<span className="ses-row-meta">
 					<span className="ses-row-cwd">{shortCwd(entry.cwd)}</span>
-					{entry.model ? <span>{entry.model}</span> : null}
-					<span>active {relativeTime(entry.lastActivityAt)}</span>
+					{entry.assistantCount != null
+						? ` · ${entry.assistantCount === 1 ? "1 reply" : `${entry.assistantCount} replies`}`
+						: null}
+					{` · ${relativeTime(entry.lastActivityAt)}`}
 				</span>
 			</button>
 			{unread > 0 && (
@@ -92,7 +106,7 @@ export function LiveSessionRow(props: {
 				onClick={handleShutdown}
 				aria-label={armed ? "Confirm shut down" : "Shut down"}
 			>
-				{armed ? "Confirm?" : "Stop"}
+				{armed ? "Stop?" : <Power size={14} aria-hidden="true" />}
 			</button>
 		</div>
 	);

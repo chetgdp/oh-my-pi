@@ -1633,3 +1633,12 @@ TUI focus-agent parity: a subagent's session renders in the main transcript view
 - Pull lip dead after a pill retract is fixed; removed from TASK.md.
 - Queued steer and follow-up bubbles sit in `.tr-item` like other rows, so they keep the 12px side inset.
 - "Steer delivered" marker removed; the queued bubble disappearing is enough. `nextDeliveredSteers` and its test removed.
+
+## 2026-12-06: Live session cards match the control center
+
+- Cards use the `cc-tile` shape (16px corners). Line 1: status dot, HOST (pink) or new TUI (orange, `--kind-tui`) badge, OMEM, then the model in bold after a "·". Title on line 2, cut at 2 lines.
+- Recap uses the left-rule style on every width; the desktop inset box is gone.
+- Bottom line: cwd · N replies · age, one line with ellipsis; replaces cwd · model · "active X ago".
+- Stop is a 22px power icon bottom-right that arms to a red "Stop?" (same two-tap, 4s disarm), with a 44px hit area. Unread is a matching 22px red squircle top-right.
+- Current card is marked by background only; the black left bar is removed. Clear mode gets the same glass as `cc-tile`.
+- Kind tags on live cards are full pills (uppercase, no border), with the text box trimmed to cap height so the space above and below the letters is equal.

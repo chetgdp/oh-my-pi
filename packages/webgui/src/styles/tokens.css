@@ -30,6 +30,8 @@
 	--ok: oklch(0.74 0.09 150);
 	--warn: oklch(0.78 0.09 85);
 	--err: oklch(0.66 0.13 25);
+	--kind-tui: oklch(0.76 0.13 55);
+	--kind-tui-muted: oklch(0.76 0.13 55 / 14%);
 
 	/* hairlines */
 	--border: oklch(1 0 0 / 8%);
@@ -110,6 +112,8 @@
 	--ok: oklch(0.55 0.13 150);
 	--warn: oklch(0.6 0.13 85);
 	--err: oklch(0.55 0.19 25);
+	--kind-tui: oklch(0.6 0.15 55);
+	--kind-tui-muted: oklch(0.6 0.15 55 / 14%);
 
 	--border: oklch(0 0 0 / 10%);
 	--border-strong: oklch(0 0 0 / 15%);
@@ -159,6 +163,8 @@
 		--ok: oklch(0.55 0.13 150);
 		--warn: oklch(0.6 0.13 85);
 		--err: oklch(0.55 0.19 25);
+		--kind-tui: oklch(0.6 0.15 55);
+		--kind-tui-muted: oklch(0.6 0.15 55 / 14%);
 
 		--border: oklch(0 0 0 / 10%);
 		--border-strong: oklch(0 0 0 / 15%);
