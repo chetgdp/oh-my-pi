@@ -15,7 +15,7 @@ import type {
 	UsageResetCreditDetail,
 } from "@oh-my-pi/pi-ai";
 import type { TodoItem, TodoStatus } from "../../tools/details/todo";
-import type { AgentRegistryFrame, AgentRosterEntry } from "@oh-my-pi/pi-wire";
+import type { AgentRegistryFrame, AgentRosterEntry, RichTextPart } from "@oh-my-pi/pi-wire";
 import type { AgentSessionEvent } from "../../session/agent-session";
 import type { ContextUsage } from "../../extensibility/extensions/types";
 import type { RestoredQueuedMessage } from "../../session/agent-session-types";
@@ -88,6 +88,8 @@ export type RpcForkCommand =
 			streamingBehavior?: "steer" | "followUp";
 			/** Hidden model-only context sent with this prompt; never part of the user message. */
 			context?: RpcPromptContext;
+			/** Structured document the TUI composer would submit; `message` stays its plain-text projection. */
+			richText?: readonly RichTextPart[];
 	  }
 	| {
 			id?: string;

@@ -6677,6 +6677,11 @@
 				},
 				"streamingBehavior": {
 					"$ref": "#/$defs/StreamingBehavior"
+				},
+				"richText": {
+					"type": "array",
+					"items": {},
+					"description": "Structured RichTextPart[] document; `message` stays its plain-text projection."
 				}
 			},
 			"required": [
@@ -6695,6 +6700,11 @@
 						"$ref": "#/$defs/ImageContent"
 					},
 					"description": "Images attached to the message."
+				},
+				"richText": {
+					"type": "array",
+					"items": {},
+					"description": "Structured RichTextPart[] document; `message` stays its plain-text projection."
 				}
 			},
 			"required": [
@@ -6713,6 +6723,11 @@
 						"$ref": "#/$defs/ImageContent"
 					},
 					"description": "Images attached to the message."
+				},
+				"richText": {
+					"type": "array",
+					"items": {},
+					"description": "Structured RichTextPart[] document; `message` stays its plain-text projection."
 				}
 			},
 			"required": [

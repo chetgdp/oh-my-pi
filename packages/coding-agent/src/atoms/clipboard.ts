@@ -124,6 +124,11 @@ function isRichText(value: unknown, depth: number): value is RichText {
 	return isNode(value, depth);
 }
 
+/** Untrusted flat rich-text document (e.g. an RPC prompt's `richText`), validated like clipboard payloads. */
+export function isRichTextPartList(value: unknown): value is readonly RichTextPart[] {
+	return Array.isArray(value) && value.every(part => typeof part === "string" || isNode(part, 1));
+}
+
 export function decodeRichTextJson(json: string): RichText | undefined {
 	try {
 		const payload: unknown = JSON.parse(json);

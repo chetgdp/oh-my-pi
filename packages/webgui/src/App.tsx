@@ -7,6 +7,7 @@ import type { RpcConnectionState } from "./lib/rpc-client";
 import type { RpcServerSessionState } from "@oh-my-pi/pi-coding-agent/modes/rpc/rpc-types";
 import type { SessionStats } from "@oh-my-pi/pi-coding-agent/session/agent-session-types";
 import type { BtwHistoryRecord } from "@oh-my-pi/pi-coding-agent/session/btw-history";
+import type { RichTextPart } from "@oh-my-pi/pi-wire";
 import { createSessionStore } from "./lib/session-store";
 import type { SessionStore, SessionSnapshot } from "./lib/session-store";
 import { emptyTranscriptState } from "./lib/transcript-model";
@@ -520,7 +521,12 @@ export function App(): ReactNode {
 
 	// Returns false for a refused focused submit so the composer keeps the draft.
 	const handleSend = useCallback(
-		(text: string, mode: "prompt" | "steer" | "followUp", images?: readonly string[]): boolean | void => {
+		(
+			text: string,
+			mode: "prompt" | "steer" | "followUp",
+			images?: readonly string[],
+			richText?: readonly RichTextPart[],
+		): boolean | void => {
 			const attached = attachRef.current;
 			if (!attached) return;
 			const { client } = attached;
@@ -604,13 +610,13 @@ export function App(): ReactNode {
 			attached.voice.beforePrompt();
 			const promise =
 				mode === "steer"
-					? steer(client, text, images)
+					? steer(client, text, images, richText)
 					: mode === "followUp"
-						? followUp(client, text, images)
+						? followUp(client, text, images, richText)
 						: // Matches the TUI: if a turn started since the composer rendered idle
 							// (or the idle state was stale), the prompt queues as a steer
 							// instead of failing with AgentBusyError after the ack.
-							sendPrompt(client, text, { images, streamingBehavior: "steer" }).then(resp => {
+							sendPrompt(client, text, { images, richText, streamingBehavior: "steer" }).then(resp => {
 								if (resp.success && resp.data && resp.data.agentInvoked === false) {
 									attached.store.clearPendingUser();
 								}

@@ -211,6 +211,29 @@ html[data-standalone="true"]:not([data-keyboard="true"]) .cmp-composer {
 	justify-content: center;
 }
 
+.cmp-paste-chip {
+	width: 140px;
+	display: flex;
+	flex-direction: column;
+	justify-content: center;
+	gap: 2px;
+	padding: 4px 22px 4px 6px;
+	background: var(--bg-raised);
+}
+
+.cmp-paste-preview {
+	font-family: var(--font-mono);
+	font-size: calc(11px * var(--font-scale));
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.cmp-paste-size {
+	font-size: calc(11px * var(--font-scale));
+	color: var(--fg-muted);
+}
+
 /* Slash autocomplete */
 
 .cmp-slash {

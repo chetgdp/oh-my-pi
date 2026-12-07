@@ -6,6 +6,7 @@
  */
 import type { AgentMessage, AgentToolResult, ThinkingLevel, ToolLoadMode } from "@oh-my-pi/pi-agent-core";
 import type { CompactionResult } from "@oh-my-pi/pi-agent-core/compaction";
+import type { RichTextPart } from "@oh-my-pi/pi-wire";
 import type { ApprovalMode } from "../../tools/approval";
 import type {
 	AssistantMessage,
@@ -54,9 +55,17 @@ export type RpcCommand =
 	| { id?: string; type: "negotiate_protocol"; protocolVersion: number }
 
 	// Prompting
-	| { id?: string; type: "prompt"; message: string; images?: ImageContent[]; streamingBehavior?: "steer" | "followUp" }
-	| { id?: string; type: "steer"; message: string; images?: ImageContent[] }
-	| { id?: string; type: "follow_up"; message: string; images?: ImageContent[] }
+	| {
+			id?: string;
+			type: "prompt";
+			message: string;
+			images?: ImageContent[];
+			streamingBehavior?: "steer" | "followUp";
+			/** Structured document the TUI composer would submit; `message` stays its plain-text projection. */
+			richText?: readonly RichTextPart[];
+	  }
+	| { id?: string; type: "steer"; message: string; images?: ImageContent[]; richText?: readonly RichTextPart[] }
+	| { id?: string; type: "follow_up"; message: string; images?: ImageContent[]; richText?: readonly RichTextPart[] }
 	| { id?: string; type: "remove_queued_message"; message: string; queue: "steering" | "followUp" }
 	| { id?: string; type: "promote_queued_message"; message: string }
 	| { id?: string; type: "abort" }

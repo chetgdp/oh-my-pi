@@ -16,7 +16,8 @@ Finished work lives in HISTORY.md
 - https://diffs.com/words
 
 ### ux
-- shell mode: refine per-tool kaomoji (`TOOL_KAOMOJI` in `packages/shell/src/spinner.ts`, preview with `bun scripts/preview_kaomoji.ts`); grep uses the pacing face, maybe move it to `wait` and give grep a search face
+
+#### this is all "new UX"
 - https://webdev.teknium.io/ idk but make it nice
 - new desktop transcrkpt design, intelligent columns, text and tools
 - actual UX designed for agentic harness, all new synthesis of existing harnesses and human-ai-computer interfaces. 
@@ -26,8 +27,10 @@ Finished work lives in HISTORY.md
     - 3d gui?
     - html components as responses rather than markdown
 - shader in bg tab still mode
-- fix the awful ui style decisions for the clear mode
-- attach pastes as wrapped block, other tui options?
+
+#### Shell Mode (mostly done)
+- shell mode: refine per-tool kaomoji (`TOOL_KAOMOJI` in `packages/shell/src/spinner.ts`, preview with `bun scripts/preview_kaomoji.ts`); grep uses the pacing face, maybe move it to `wait` and give grep a search face
+
 
 ### fork
 - lotus design

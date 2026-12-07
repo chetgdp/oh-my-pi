@@ -103,7 +103,8 @@ import { fileUriForTerminal } from "../../utils/file-links";
 import type { ComposerTerm } from "../styles/composer/frame";
 import type { MentionPopupTerm, PopupItemTerm, PopupTerm } from "../styles/composer/popup";
 import { type ComposerStatus, caretOverflow, composerShape } from "../styles/composer/shapes";
-import { type AttachmentLoad, collapsesPaste, type DraftImage, draftImageBlob, type PixelSize } from "./attachments";
+import { type AttachmentLoad, type DraftImage, draftImageBlob, type PixelSize } from "./attachments";
+import { collapsesPaste } from "./paste-limits";
 import {
 	AtomDocument,
 	type ComposerClipboard,

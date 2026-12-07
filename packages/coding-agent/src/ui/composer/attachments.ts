@@ -57,13 +57,3 @@ export function pictureDraftImage(
 	if (!Number.isSafeInteger(w) || !Number.isSafeInteger(h) || w < 1 || h < 1) return undefined;
 	return { image: { type: "image", data, mimeType: mime }, size: { w, h } };
 }
-
-/** Lines over which a paste collapses into a text chip. */
-export const PASTE_MAX_LINES = 10;
-/** Characters over which a paste collapses into a text chip. */
-export const PASTE_MAX_CHARS = 1000;
-
-/** Whether pasted `text` collapses into a text chip. */
-export function collapsesPaste(text: string): boolean {
-	return text.split("\n").length > PASTE_MAX_LINES || text.length > PASTE_MAX_CHARS;
-}

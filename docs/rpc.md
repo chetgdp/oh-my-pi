@@ -160,9 +160,11 @@ Important edge behavior from runtime:
 
 ### Prompting
 
-- `{ id?, type: "prompt", message: string, images?: ImageContent[], streamingBehavior?: "steer" | "followUp" }`
-- `{ id?, type: "steer", message: string, images?: ImageContent[] }`
-- `{ id?, type: "follow_up", message: string, images?: ImageContent[] }`
+- `{ id?, type: "prompt", message: string, images?: ImageContent[], streamingBehavior?: "steer" | "followUp", richText?: RichTextPart[] }`
+- `{ id?, type: "steer", message: string, images?: ImageContent[], richText?: RichTextPart[] }`
+- `{ id?, type: "follow_up", message: string, images?: ImageContent[], richText?: RichTextPart[] }`
+
+  `richText` is the structured document the TUI composer submits; `message` stays its plain-text projection (slash-command routing, busy checks). A paste atom `{ type: "paste", n, content, wrapped: true }` is stored and shown as a chip and reaches the model wrapped in an `ATT` tag; without `wrapped` the paste is expanded inline. Malformed `richText` gets an error response. An extension `input` hook that rewrites the text drops `richText`.
 - `{ id?, type: "remove_queued_message", message: string, queue: "steering" | "followUp" }`
 - `{ id?, type: "promote_queued_message", message: string }`
 - `{ id?, type: "abort" }`

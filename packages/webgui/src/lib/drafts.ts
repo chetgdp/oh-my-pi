@@ -9,12 +9,15 @@ export interface Draft {
 	text: string;
 	/** Data URLs, the format the composer attaches and sends. */
 	images: readonly string[];
+	/** Collapsed pastes, shown as chips and sent after `text`. */
+	pastes?: readonly string[];
 }
 
 /** Images are stored as Blobs: base64 data URLs are a third larger. */
 interface StoredDraft {
 	text: string;
 	images: Blob[];
+	pastes?: readonly string[];
 	updatedAt: number;
 }
 
@@ -76,15 +79,16 @@ export function createDraftStore(options: DraftStoreOptions = {}): DraftStore {
 				continue;
 			}
 			const { draft, updatedAt } = entry;
+			const pastes = draft.pastes;
 			if (draft.images.length === 0) {
-				set(key, { text: draft.text, images: [], updatedAt } satisfies StoredDraft, target).catch(() => {});
+				set(key, { text: draft.text, images: [], pastes, updatedAt } satisfies StoredDraft, target).catch(() => {});
 				continue;
 			}
 			Promise.all(draft.images.map(dataUrlToBlob))
 				.then(images => {
 					// A newer edit may have replaced or removed this draft while the images converted.
 					if (drafts.get(key) !== entry) return;
-					return set(key, { text: draft.text, images, updatedAt } satisfies StoredDraft, target);
+					return set(key, { text: draft.text, images, pastes, updatedAt } satisfies StoredDraft, target);
 				})
 				.catch(() => {});
 		}
@@ -97,8 +101,8 @@ export function createDraftStore(options: DraftStoreOptions = {}): DraftStore {
 		},
 		writeDraft(key, draft) {
 			const prev = drafts.get(key)?.draft ?? EMPTY;
-			if (draft.text === prev.text && draft.images === prev.images) return;
-			if (draft.text.trim() === "" && draft.images.length === 0) {
+			if (draft.text === prev.text && draft.images === prev.images && draft.pastes === prev.pastes) return;
+			if (draft.text.trim() === "" && draft.images.length === 0 && !draft.pastes?.length) {
 				if (!drafts.has(key)) return;
 				drafts.delete(key);
 			} else {
@@ -181,7 +185,9 @@ async function decodeStored(value: unknown, now: number): Promise<Entry | null> 
 	const updatedAt = "updatedAt" in value && typeof value.updatedAt === "number" ? value.updatedAt : now;
 	if (now - updatedAt > MAX_AGE_MS) return null;
 	const blobs = images.filter((b): b is Blob => b instanceof Blob);
-	return { draft: { text, images: await Promise.all(blobs.map(blobToDataUrl)) }, updatedAt };
+	const pastes =
+		"pastes" in value && Array.isArray(value.pastes) ? value.pastes.filter(p => typeof p === "string") : undefined;
+	return { draft: { text, images: await Promise.all(blobs.map(blobToDataUrl)), pastes }, updatedAt };
 }
 
 const defaultStore = createDraftStore();

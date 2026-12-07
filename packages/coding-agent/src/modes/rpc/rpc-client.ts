@@ -8,6 +8,7 @@ import { isPromise } from "node:util/types";
 import type { AgentEvent, AgentMessage, AgentToolResult, ThinkingLevel } from "@oh-my-pi/pi-agent-core";
 import type { CompactionResult } from "@oh-my-pi/pi-agent-core/compaction";
 import type { ImageContent, Model } from "@oh-my-pi/pi-ai";
+import type { RichTextPart } from "@oh-my-pi/pi-wire";
 import { isRecord, ptree, readJsonl, toError } from "@oh-my-pi/pi-utils";
 import type { LogoutAccount } from "../view-model/overlays/logout-account-selector";
 import type { ConfiguredThinkingLevel } from "../../utils/render-utils";
@@ -749,14 +750,16 @@ export class RpcClient {
 	 * `streamingBehavior` while the agent is busy, or routed to an extension command);
 	 * use onEvent() to receive streaming events and onPromptResult() to observe its
 	 * completion under that id. `context` attaches hidden model-only context (see {@link RpcPromptContext}).
+	 * `richText` is the structured document (paste atoms etc.); `message` stays its plain-text projection.
 	 */
 	async prompt(
 		message: string,
 		images?: ImageContent[],
 		streamingBehavior?: "steer" | "followUp",
 		context?: RpcPromptContext,
+		richText?: readonly RichTextPart[],
 	): Promise<string> {
-		const response = await this.#send({ type: "prompt", message, images, streamingBehavior, context });
+		const response = await this.#send({ type: "prompt", message, images, streamingBehavior, context, richText });
 		this.#getData(response);
 		return response.id ?? "";
 	}
@@ -764,15 +767,15 @@ export class RpcClient {
 	/**
 	 * Queue a steering message to interrupt the agent mid-run.
 	 */
-	async steer(message: string, images?: ImageContent[]): Promise<void> {
-		await this.#send({ type: "steer", message, images });
+	async steer(message: string, images?: ImageContent[], richText?: readonly RichTextPart[]): Promise<void> {
+		this.#getData(await this.#send({ type: "steer", message, images, richText }));
 	}
 
 	/**
 	 * Queue a follow-up message to be processed after the agent finishes.
 	 */
-	async followUp(message: string, images?: ImageContent[]): Promise<void> {
-		await this.#send({ type: "follow_up", message, images });
+	async followUp(message: string, images?: ImageContent[], richText?: readonly RichTextPart[]): Promise<void> {
+		this.#getData(await this.#send({ type: "follow_up", message, images, richText }));
 	}
 
 	/**

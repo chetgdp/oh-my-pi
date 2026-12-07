@@ -1710,18 +1710,24 @@ export interface PromptParams {
 	/** Images attached to the message. */
 	images?: ImageContent[];
 	streamingBehavior?: StreamingBehavior;
+	/** Structured RichTextPart[] document; `message` stays its plain-text projection. */
+	richText?: unknown[];
 }
 
 export interface SteerParams {
 	message: string;
 	/** Images attached to the message. */
 	images?: ImageContent[];
+	/** Structured RichTextPart[] document; `message` stays its plain-text projection. */
+	richText?: unknown[];
 }
 
 export interface FollowUpParams {
 	message: string;
 	/** Images attached to the message. */
 	images?: ImageContent[];
+	/** Structured RichTextPart[] document; `message` stays its plain-text projection. */
+	richText?: unknown[];
 }
 
 export interface RemoveQueuedMessageParams {

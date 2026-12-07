@@ -94,4 +94,12 @@ describe("draft store", () => {
 		expect((await open(db, 10 * HOUR)).readDraft("s1:Main").text).toBe("legacy text");
 		expect((await open(db, 35 * HOUR)).readDraft("s1:Main").text).toBe("");
 	});
+
+	test("collapsed paste chips survive a reload, and a chip-only draft is kept", async () => {
+		const db = freshDb();
+		const first = await open(db, 0);
+		first.writeDraft("s1:Main", { text: "", images: [], pastes: ["a\nb\nc"] });
+		first.flushDrafts();
+		expect((await open(db, HOUR)).readDraft("s1:Main").pastes).toEqual(["a\nb\nc"]);
+	});
 });

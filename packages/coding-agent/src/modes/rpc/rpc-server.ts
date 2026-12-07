@@ -65,6 +65,7 @@ import {
 	type WordCompletionQuery,
 	wordCompletionQuery,
 } from "../view-model/prompt/word-completion";
+import { isRichTextPartList } from "../../atoms";
 import { requestTextPrediction, textPredictionBackend } from "../../predict/client";
 import { type AgentSession, type NavigateTreeResult, SessionBusyError } from "../../session/agent-session";
 import { type AgentSessionHandle, isAgentViewSession, isLocalAgentSession } from "../../session/agent-session-handle";
@@ -2280,6 +2281,7 @@ export function serveRpc(session: AgentSession, transport: RpcTransport, options
 	const onPromptError = (cmdId: string | undefined, cmd: string) => (promptError: Error) =>
 		output(errorResponse(cmdId, cmd, promptError.message));
 
+	const INVALID_RICH_TEXT = "richText must be an array of strings and rich-text nodes";
 	const inputGate = new RpcUserInputGate();
 	// A pre-clear hook or queued admission can finish *during* reset (e.g. while session_clear
 	// extensions run). Wait for its outcome before admitting that frame or discarding it.
@@ -2302,6 +2304,7 @@ export function serveRpc(session: AgentSession, transport: RpcTransport, options
 			if (!(await isCurrent())) return "cancelled";
 			let text = command.message;
 			let images = command.images;
+			let richText = command.type === "abort_and_prompt" ? undefined : command.richText;
 			// The client's user is attending: peers this instance is talking to get a fresh wake budget.
 			if (text.trim() || images?.length) agentMesh()?.noteUserInput();
 			const runner = session.extensionRunner;
@@ -2309,17 +2312,21 @@ export function serveRpc(session: AgentSession, transport: RpcTransport, options
 				const result = await runner.emitInput(text, images, "rpc");
 				if (!(await isCurrent())) return "cancelled";
 				if (result.handled) return "local";
-				if (result.text !== undefined) text = result.text;
+				if (result.text !== undefined && result.text !== text) {
+					text = result.text;
+					// The hook rewrote the input: the submitted document no longer describes it.
+					richText = undefined;
+				}
 				if (result.images !== undefined) images = result.images;
 			}
 			if (!(await isCurrent())) return "cancelled";
-			if (!text.trim() && !images?.length) return "local";
+			if (!text.trim() && !images?.length && !richText?.length) return "local";
 			if (command.type === "steer") {
-				await session.steer(text, images);
+				await session.steer(text, images, { richText });
 				return "admitted";
 			}
 			if (command.type === "follow_up") {
-				await session.followUp(text, images);
+				await session.followUp(text, images, { richText });
 				return "admitted";
 			}
 			if (command.type === "prompt") {
@@ -2409,6 +2416,7 @@ export function serveRpc(session: AgentSession, transport: RpcTransport, options
 						return "local";
 					}
 					text = builtinResult.prompt;
+					richText = undefined;
 				}
 			}
 			if (!(await isCurrent()) || !ticket) return "cancelled";
@@ -2432,6 +2440,7 @@ export function serveRpc(session: AgentSession, transport: RpcTransport, options
 				startPrompt: onPromptAdmitted =>
 					session.prompt(text, {
 						images,
+						richText,
 						...(command.type === "prompt" ? { streamingBehavior: command.streamingBehavior } : {}),
 						onPromptAdmitted,
 					}),
@@ -2490,6 +2499,9 @@ export function serveRpc(session: AgentSession, transport: RpcTransport, options
 				// stay async because extension commands run even while streaming.
 				const contextError = command.context === undefined ? undefined : validatePromptContext(command);
 				if (contextError) return errorResponse(id, "prompt", contextError);
+				if (command.richText !== undefined && !isRichTextPartList(command.richText)) {
+					return errorResponse(id, "prompt", INVALID_RICH_TEXT);
+				}
 				if (session.isStreaming && !command.streamingBehavior && !command.message.startsWith("/")) {
 					return errorResponse(id, "prompt", new AgentBusyError().message);
 				}
@@ -2522,6 +2534,9 @@ export function serveRpc(session: AgentSession, transport: RpcTransport, options
 
 			case "steer":
 			case "follow_up": {
+				if (command.richText !== undefined && !isRichTextPartList(command.richText)) {
+					return errorResponse(id, command.type, INVALID_RICH_TEXT);
+				}
 				await dispatchOrderedUserInput(command, undefined);
 				return success(id, command.type);
 			}

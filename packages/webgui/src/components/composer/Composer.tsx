@@ -27,6 +27,9 @@ import type { ComposerDraft } from "../../lib/session-actions";
 import { onDraftsHydrated, readDraft, writeDraft } from "../../lib/drafts";
 import { browserDocument, browserWindow } from "../../lib/dom";
 import { getWrenState } from "../../lib/wren";
+import { collapsesPaste } from "@oh-my-pi/pi-coding-agent/ui/composer/paste-limits";
+import { composeMessage, composeRichText, pasteSummary } from "../../lib/paste-blocks";
+import type { RichTextPart } from "@oh-my-pi/pi-wire";
 import "./composer.css";
 
 export interface ComposerProps {
@@ -35,8 +38,16 @@ export interface ComposerProps {
 	compacting?: boolean;
 	commands: readonly RpcAvailableSlashCommand[];
 	promptHistory?: readonly string[];
-	/** Return false to keep the draft (a refused submit); anything else clears it. */
-	onSend(text: string, mode: "prompt" | "steer" | "followUp", images?: readonly string[]): boolean | void;
+	/**
+	 * Return false to keep the draft (a refused submit); anything else clears it.
+	 * `richText` carries collapsed pastes as paste atoms; `text` is its plain projection.
+	 */
+	onSend(
+		text: string,
+		mode: "prompt" | "steer" | "followUp",
+		images?: readonly string[],
+		richText?: readonly RichTextPart[],
+	): boolean | void;
 	onAbort(): void;
 	restoredDraft?: ComposerDraft | null;
 	onDraftRestored?(): void;
@@ -73,6 +84,9 @@ export const Composer = memo(function Composer({
 	const [text, setText] = useState(() => (draftKey ? readDraft(draftKey).text : ""));
 	const [busyMode, setBusyMode] = useState<"steer" | "followUp">("steer");
 	const [images, setImages] = useState<readonly string[]>(() => (draftKey ? readDraft(draftKey).images : []));
+	const [pastes, setPastes] = useState<readonly string[]>(
+		() => (draftKey ? readDraft(draftKey).pastes : undefined) ?? [],
+	);
 	const [slashDismissed, setSlashDismissed] = useState(false);
 	const [slashIndex, setSlashIndex] = useState(0);
 	const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -89,10 +103,11 @@ export const Composer = memo(function Composer({
 		setLoadedKey(draftKey);
 		setText(next.text);
 		setImages(next.images);
+		setPastes(next.pastes ?? []);
 		navRef.current.reset();
 	}
 	const trimmed = text.trim();
-	const canSend = trimmed.length > 0 || images.length > 0;
+	const canSend = trimmed.length > 0 || images.length > 0 || pastes.length > 0;
 
 	const handleSend = useCallback(() => {
 		if (!canSend) {
@@ -101,10 +116,16 @@ export const Composer = memo(function Composer({
 			return;
 		}
 		const mode = resolveSendMode(busy, compacting ? "followUp" : busyMode);
-		const accepted = onSend(trimmed, mode, images.length > 0 ? images : undefined);
+		const accepted = onSend(
+			composeMessage(text, pastes),
+			mode,
+			images.length > 0 ? images : undefined,
+			composeRichText(text, pastes),
+		);
 		if (accepted === false) return;
 		setText("");
 		setImages([]);
+		setPastes([]);
 		navRef.current.reset();
 		// iOS has no API to stop dictation; dismissing the keyboard ends it so Wren playback is audible.
 		// A plain blur is ignored while dictation is listening; a read-only field cannot hold the keyboard.
@@ -116,23 +137,25 @@ export const Composer = memo(function Composer({
 			requestAnimationFrame(() => el.blur());
 			setTimeout(() => el.removeAttribute("readonly"), 400);
 		}
-	}, [canSend, busy, busyMode, compacting, trimmed, images, onSend, onAbort, focusedAgentId]);
+	}, [canSend, busy, busyMode, compacting, text, pastes, images, onSend, onAbort, focusedAgentId]);
 	useEffect(() => {
-		onDraftChange?.({ text, images });
-	}, [text, images, onDraftChange]);
+		onDraftChange?.({ text: composeMessage(text, pastes), images });
+	}, [text, pastes, images, onDraftChange]);
 	useEffect(() => {
-		if (draftKey) writeDraft(draftKey, { text, images });
-	}, [draftKey, text, images]);
-	const draftRef = useRef({ text, images });
-	draftRef.current = { text, images };
+		if (draftKey) writeDraft(draftKey, { text, images, pastes });
+	}, [draftKey, text, images, pastes]);
+	const draftRef = useRef({ text, images, pastes });
+	draftRef.current = { text, images, pastes };
 	useEffect(() => {
 		if (!draftKey) return;
 		// Only fill an empty box: anything typed or attached before storage loaded wins.
 		return onDraftsHydrated(() => {
-			if (draftRef.current.text !== "" || draftRef.current.images.length > 0) return;
+			const current = draftRef.current;
+			if (current.text !== "" || current.images.length > 0 || current.pastes.length > 0) return;
 			const saved = readDraft(draftKey);
 			setText(saved.text);
 			setImages(saved.images);
+			setPastes(saved.pastes ?? []);
 		});
 	}, [draftKey]);
 
@@ -140,6 +163,7 @@ export const Composer = memo(function Composer({
 		if (!restoredDraft) return;
 		setText(restoredDraft.text);
 		setImages(restoredDraft.images ? [...restoredDraft.images] : []);
+		setPastes([]);
 		navRef.current.onEdit(restoredDraft.text);
 		onDraftRestored?.();
 		if (finePointer()) refocusComposer();
@@ -231,9 +255,10 @@ export const Composer = memo(function Composer({
 		}
 		if (focusedAgentId && e.key === "Escape" && !showSlash && !e.nativeEvent.isComposing) {
 			e.preventDefault();
-			if (escapeAction(text, images.length) === "clear") {
+			if (escapeAction(text, images.length + pastes.length) === "clear") {
 				setText("");
 				setImages([]);
+				setPastes([]);
 				navRef.current.reset();
 			} else {
 				onExitFocus?.();
@@ -254,9 +279,10 @@ export const Composer = memo(function Composer({
 			)
 		) {
 			e.preventDefault();
-			if (text.length > 0 || images.length > 0) {
+			if (text.length > 0 || images.length > 0 || pastes.length > 0) {
 				setText("");
 				setImages([]);
+				setPastes([]);
 				navRef.current.reset();
 			}
 			return;
@@ -351,7 +377,7 @@ export const Composer = memo(function Composer({
 		e.target.value = "";
 	}
 
-	function handlePaste(e: React.ClipboardEvent): void {
+	function handlePaste(e: React.ClipboardEvent<HTMLTextAreaElement>): void {
 		const items = e.clipboardData?.items;
 		if (!items) return;
 		const imageFiles: File[] = [];
@@ -365,11 +391,20 @@ export const Composer = memo(function Composer({
 		if (imageFiles.length > 0) {
 			e.preventDefault();
 			readFiles(imageFiles);
+			return;
 		}
+		const body = e.clipboardData.getData("text/plain").replace(/\r\n?/g, "\n");
+		if (!collapsesPaste(body)) return;
+		e.preventDefault();
+		setPastes(prev => [...prev, body]);
 	}
 
 	function removeImage(idx: number): void {
 		setImages(prev => prev.filter((_, i) => i !== idx));
+	}
+
+	function removePaste(idx: number): void {
+		setPastes(prev => prev.filter((_, i) => i !== idx));
 	}
 
 	const effectiveMode = compacting ? "followUp" : busyMode;
@@ -379,10 +414,10 @@ export const Composer = memo(function Composer({
 		<div className={"cmp-composer" + (focusedAgentId ? " cmp-composer--focused" : "")}>
 			{files.open && <FileAutocomplete items={files.items} index={files.index} onAccept={files.accept} />}
 			{showSlash && <SlashAutocomplete matches={slashMatches} index={activeSlash} onSelect={handleSlashSelect} />}
-			{images.length > 0 && (
+			{(images.length > 0 || pastes.length > 0) && (
 				<div className="cmp-images">
 					{images.map((src, i) => (
-						<div key={i} className="cmp-image-chip">
+						<div key={`i${i}`} className="cmp-image-chip">
 							<img src={src} alt="" className="cmp-image-thumb" />
 							<button
 								type="button"
@@ -395,6 +430,24 @@ export const Composer = memo(function Composer({
 							</button>
 						</div>
 					))}
+					{pastes.map((body, i) => {
+						const { preview, size } = pasteSummary(body);
+						return (
+							<div key={`p${i}`} className="cmp-image-chip cmp-paste-chip" title={preview}>
+								<span className="cmp-paste-preview">{preview}</span>
+								<span className="cmp-paste-size">{size}</span>
+								<button
+									type="button"
+									className="cmp-image-remove"
+									onMouseDown={keepTextareaFocus}
+									onClick={() => removePaste(i)}
+									aria-label="Remove pasted text"
+								>
+									&times;
+								</button>
+							</div>
+						);
+					})}
 				</div>
 			)}
 			<div className="cmp-input-row">

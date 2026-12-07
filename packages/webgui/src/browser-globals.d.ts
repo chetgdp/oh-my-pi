@@ -130,6 +130,7 @@ declare global {
 
 	interface DataTransfer {
 		items: DataTransferItemList;
+		getData(format: string): string;
 	}
 
 	// ---- Animation --------------------------------------------------------
