@@ -1,8 +1,10 @@
 /**
- * Call mode composer state: live speech writes into the composer box only while the
- * box holds nothing the user typed. Finals collect as pending text and send together
- * once speech has paused for `CALL_GRACE_MS`. Any user text pauses auto-send until the
- * user sends manually. Pure: the caller owns the timer and feeds its events back in.
+ * Call mode composer state: speech always writes into the composer box, at the caret
+ * when the box is focused, else at the end. A live partial owns a range of the box
+ * that later partials replace and the final settles. The box is the truth: user edits
+ * shift or release that range. Once speech has paused for `CALL_GRACE_MS` after a
+ * final, the whole box is sent. Pure: the caller owns the timers and feeds their events
+ * back in.
  */
 export const CALL_GRACE_MS = 1000;
 /** A press released sooner than this is a tap: it toggles the latched hold. */
@@ -12,15 +14,19 @@ export const CALL_REOPEN_MS = 5000;
 
 export type CallHold = "off" | "momentary" | "latched";
 
+/** Box range [start, end) holding the live partial. */
+export interface CallLiveRange {
+	start: number;
+	end: number;
+}
+
 export interface CallDraft {
-	/** Auto-send paused: speech leaves the box alone and nothing is sent. */
-	paused: boolean;
-	/** Text this controller last wrote into the box; anything else there is the user's. */
+	/** Box text as of this controller's last look; a different box means the user edited it. */
 	shown: string;
-	/** Finals waiting for the grace timer, space-joined. */
-	pending: string;
+	/** Range of the in-progress partial, or null between segments. */
+	live: CallLiveRange | null;
 	/**
-	 * Hold on the status pill: finals accumulate but the grace timer stays off.
+	 * Hold on the status pill: nothing auto-sends and the grace timer stays off.
 	 * "momentary" while pressed; "latched" after a tap, until the next tap.
 	 */
 	hold: CallHold;
@@ -37,8 +43,12 @@ export interface CallDraftStep {
 	draft: CallDraft;
 	/** New box value, or null to leave the box unchanged. */
 	write: string | null;
+	/** Caret position after `write`, for a focused box. */
+	caret?: number;
 	/** Messages to send through the composer's send path, each on its own, in order. */
 	send: readonly string[];
+	/** `send` holds only withdrawn messages: the box's images and pastes stay. */
+	bare?: true;
 	/** Grace timer action: (re)start it, cancel it, or leave it. */
 	timer: "start" | "cancel" | null;
 	/** Reopen window timer action; absent leaves it. */
@@ -47,75 +57,117 @@ export interface CallDraftStep {
 	interrupt?: true;
 }
 
-const PAUSED: CallDraft = { paused: true, shown: "", pending: "", hold: "off", reopen: false, withdrawn: [] };
-const IDLE: CallDraft = { paused: false, shown: "", pending: "", hold: "off", reopen: false, withdrawn: [] };
 const NONE: readonly string[] = [];
 
-function join(a: string, b: string): string {
-	return a && b ? `${a} ${b}` : a || b;
-}
-
-function owned(draft: CallDraft, boxText: string): boolean {
-	return !draft.paused && boxText === draft.shown;
-}
-
-/** The box text belongs to the user: pause, keep it, stop the timer. Withdrawn messages stay. */
-function yieldTo(draft: CallDraft): CallDraftStep {
-	return { draft: callDraftUserEdit(draft), write: null, send: NONE, timer: "cancel", reopen: "cancel" };
-}
+const isSpace = (ch: string | undefined): boolean => ch === undefined || /\s/.test(ch);
 
 /** Speech inside the reopen window: close it and request one interrupt. */
 function reopened(draft: CallDraft, text: string): Pick<CallDraftStep, "reopen" | "interrupt"> {
 	return draft.reopen && text.trim() ? { reopen: "cancel", interrupt: true } : {};
 }
 
-export function startCallDraft(boxText: string): CallDraft {
-	return boxText.trim().length > 0 ? PAUSED : IDLE;
+/** Adopts the box as the truth: the edited region shifts, keeps, or releases the live range. */
+function reconcile(draft: CallDraft, boxText: string): CallDraft {
+	const old = draft.shown;
+	if (old === boxText) return draft;
+	const live = draft.live;
+	if (!live) return { ...draft, shown: boxText };
+	const max = Math.min(old.length, boxText.length);
+	let p = 0;
+	while (p < max && old[p] === boxText[p]) p++;
+	let s = 0;
+	while (s < max - p && old[old.length - 1 - s] === boxText[boxText.length - 1 - s]) s++;
+	const oldEnd = old.length - s;
+	let next: CallLiveRange | null;
+	if (oldEnd <= live.start) {
+		const delta = boxText.length - old.length;
+		next = { start: live.start + delta, end: live.end + delta };
+	} else if (p >= live.end) next = live;
+	else next = null;
+	return { ...draft, shown: boxText, live: next };
 }
 
-/** Live partial: shown after any pending finals; speech resumed, so the timer stops. */
-export function callDraftPartial(draft: CallDraft, text: string, boxText: string): CallDraftStep {
-	if (!owned(draft, boxText)) return yieldTo(draft);
-	const shown = join(draft.pending, text);
-	const re = reopened(draft, text);
+/** Writes speech into the live range, or at the caret/end when none; spaces it from neighbors. */
+function place(draft: CallDraft, text: string, boxText: string, cursor: number | null) {
+	const d = reconcile(draft, boxText);
+	let box = d.shown;
+	let start: number;
+	let end: number;
+	if (d.live) {
+		({ start, end } = d.live);
+	} else {
+		start = end = cursor === null ? box.length : Math.max(0, Math.min(cursor, box.length));
+		const before = isSpace(box[start - 1]) ? "" : " ";
+		const after = isSpace(box[start]) ? "" : " ";
+		box = box.slice(0, start) + before + after + box.slice(start);
+		start = end = start + before.length;
+	}
+	const write = box.slice(0, start) + text + box.slice(end);
+	const caret = start + text.length;
+	return { d, write, range: { start, end: caret } };
+}
+
+export function startCallDraft(boxText: string): CallDraft {
+	return { shown: boxText, live: null, hold: "off", reopen: false, withdrawn: NONE };
+}
+
+/** Live partial: replaces the live range (or opens one); speech resumed, so the timer stops. */
+export function callDraftPartial(
+	draft: CallDraft,
+	text: string,
+	boxText: string,
+	cursor: number | null,
+): CallDraftStep {
+	const { d, write, range } = place(draft, text, boxText, cursor);
+	const re = reopened(d, text);
 	return {
-		draft: { ...draft, shown, reopen: draft.reopen && !re.interrupt },
-		write: shown,
+		draft: { ...d, shown: write, live: range, reopen: d.reopen && !re.interrupt },
+		write,
+		caret: range.end,
 		send: NONE,
 		timer: "cancel",
 		...re,
 	};
 }
 
-/** Final: joins the pending text and (re)starts the grace timer unless held. */
-export function callDraftFinal(draft: CallDraft, text: string, boxText: string): CallDraftStep {
-	if (!owned(draft, boxText)) return yieldTo(draft);
-	const pending = join(draft.pending, text);
-	const re = reopened(draft, text);
+/** Final: settles the live range and (re)starts the grace timer unless held. */
+export function callDraftFinal(draft: CallDraft, text: string, boxText: string, cursor: number | null): CallDraftStep {
+	const { d, write, range } = place(draft, text, boxText, cursor);
+	const re = reopened(d, text);
 	return {
-		draft: { ...draft, shown: pending, pending, reopen: draft.reopen && !re.interrupt },
-		write: pending,
+		draft: { ...d, shown: write, live: null, reopen: d.reopen && !re.interrupt },
+		write,
+		caret: range.end,
 		send: NONE,
-		timer: draft.hold === "off" ? "start" : "cancel",
+		timer: d.hold === "off" ? "start" : "cancel",
 		...re,
 	};
 }
 
 /**
- * Grace timer fired, or the call is hanging up: send withdrawn messages, then pending
- * text, once; an auto-send of speech opens the reopen window.
+ * Grace timer fired: send withdrawn messages, then the whole box, and clear it; an
+ * auto-send of the box opens the reopen window.
  */
 export function callDraftFlush(draft: CallDraft, boxText: string): CallDraftStep {
-	if (!owned(draft, boxText) || !draft.pending) {
-		return { draft: { ...draft, withdrawn: NONE }, write: null, send: draft.withdrawn, timer: "cancel" };
+	const words = boxText.trim();
+	if (!words) {
+		return { draft: { ...draft, withdrawn: NONE }, write: null, send: draft.withdrawn, bare: true, timer: "cancel" };
 	}
 	return {
-		draft: { ...IDLE, reopen: true },
+		draft: { ...startCallDraft(""), hold: draft.hold, reopen: true },
 		write: "",
-		send: [...draft.withdrawn, draft.pending],
+		send: [...draft.withdrawn, words],
 		timer: "cancel",
 		reopen: "start",
 	};
+}
+
+/**
+ * Call ending: the box stays for the user to fix and send. Withdrawn messages were sent
+ * once already, so they go out rather than being lost.
+ */
+export function callDraftHangUp(draft: CallDraft): CallDraftStep {
+	return { draft: startCallDraft(draft.shown), write: null, send: draft.withdrawn, bare: true, timer: "cancel" };
 }
 
 /** Reopen window timer fired: later speech steers or prompts as usual. */
@@ -123,17 +175,14 @@ export function callDraftReopenClose(draft: CallDraft): CallDraftStep {
 	return { draft: { ...draft, reopen: false }, write: null, send: NONE, timer: null };
 }
 
-/** The user typed or edited the box; pending text stays there as their draft. */
-export function callDraftUserEdit(draft: CallDraft): CallDraft {
-	return { ...PAUSED, withdrawn: draft.withdrawn };
+/** The user edited the box: adopt it, and stop the timer so typing is not sent mid-word. */
+export function callDraftUserEdit(draft: CallDraft, boxText: string): CallDraftStep {
+	return { draft: reconcile(draft, boxText), write: null, send: NONE, timer: "cancel" };
 }
 
-/**
- * The user sent the box manually: auto-send resumes on an empty box. Withdrawn
- * messages go first so the conversation keeps its order.
- */
+/** The user sent the box manually. Withdrawn messages go first so the conversation keeps its order. */
 export function callDraftManualSend(draft: CallDraft): CallDraftStep {
-	return { draft: IDLE, write: null, send: draft.withdrawn, timer: "cancel" };
+	return { draft: startCallDraft(""), write: null, send: draft.withdrawn, timer: "cancel" };
 }
 
 /** Pill pressed: a latched hold stays latched, otherwise hold while pressed. */
@@ -144,13 +193,13 @@ export function callDraftPress(draft: CallDraft): CallDraftStep {
 
 /**
  * Pill released. A tap latches a momentary hold or unlatches a latched one; a long
- * press ends a momentary hold and leaves a latched one. Ending a hold gives pending
- * text a fresh grace window.
+ * press ends a momentary hold and leaves a latched one. Ending a hold with settled
+ * text in the box gives it a fresh grace window.
  */
 export function callDraftRelease(draft: CallDraft, boxText: string, tap: boolean): CallDraftStep {
 	const hold: CallHold = draft.hold === "momentary" ? (tap ? "latched" : "off") : tap ? "off" : draft.hold;
-	const next = { ...draft, hold };
-	const resume = hold === "off" && draft.hold !== "off" && owned(next, boxText) && next.pending.length > 0;
+	const next = { ...reconcile(draft, boxText), hold };
+	const resume = hold === "off" && draft.hold !== "off" && next.live === null && boxText.trim().length > 0;
 	return { draft: next, write: null, send: NONE, timer: resume ? "start" : null };
 }
 
@@ -162,7 +211,7 @@ export function callDraftRelease(draft: CallDraft, boxText: string, tap: boolean
 export function callDraftRestore(draft: CallDraft, texts: readonly string[]): CallDraftStep {
 	const add = texts.map(t => t.trim()).filter(t => t.length > 0);
 	if (add.length === 0) return { draft, write: null, send: NONE, timer: null };
-	const settled = draft.hold === "off" && (draft.paused || draft.shown === draft.pending);
+	const settled = draft.hold === "off" && draft.live === null;
 	return {
 		draft: { ...draft, withdrawn: [...draft.withdrawn, ...add] },
 		write: null,

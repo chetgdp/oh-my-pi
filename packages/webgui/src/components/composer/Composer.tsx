@@ -32,6 +32,7 @@ import {
 	callDraftManualSend,
 	callDraftPartial,
 	callDraftRelease,
+	callDraftHangUp,
 	callDraftUserEdit,
 	startCallDraft,
 } from "../../lib/call-draft";
@@ -148,14 +149,7 @@ export const Composer = memo(function Composer({
 		() => callSession?.state ?? null,
 		() => callSession?.state ?? null,
 	);
-	const callDraftRef = useRef<CallDraft>({
-		paused: false,
-		shown: "",
-		pending: "",
-		hold: "off",
-		reopen: false,
-		withdrawn: [],
-	});
+	const callDraftRef = useRef<CallDraft>(startCallDraft(""));
 	const applyCallRef = useRef<((step: CallDraftStep) => void) | null>(null);
 	const [hold, setHold] = useState<CallHold>("off");
 	/** Pointer-down time of the press on the pill; null when not pressed. */
@@ -227,8 +221,7 @@ export const Composer = memo(function Composer({
 			const next = [...refused, liveRef.current.text].filter(t => t.length > 0).join(" ");
 			liveRef.current.text = next;
 			setText(next);
-			callDraftRef.current = callDraftUserEdit(callDraftRef.current);
-			setHold("off");
+			callDraftRef.current = callDraftUserEdit(callDraftRef.current, next).draft;
 			stopGrace();
 		};
 		const apply = (step: CallDraftStep): void => {
@@ -260,16 +253,20 @@ export const Composer = memo(function Composer({
 			if (step.write !== null) {
 				live.text = step.write;
 				setText(step.write);
-				// Speech grows at the end; keep the newest words in view once the box hits its max height.
+				const caret = step.caret;
 				requestAnimationFrame(() => {
 					const el = textareaRef.current;
-					if (el) el.scrollTop = el.scrollHeight;
+					if (!el) return;
+					if (caret !== undefined && el.ownerDocument?.activeElement === el) el.setSelectionRange(caret, caret);
+					// Unfocused speech grows at the end; keep the newest words in view at max height.
+					else el.scrollTop = el.scrollHeight;
 				});
 			}
 			if (step.send.length === 0) return;
 			const interrupting = interruptRef.current;
+			const attach = !step.bare;
 			if (!interrupting) {
-				deliver(step.send, false, true);
+				deliver(step.send, false, attach);
 				return;
 			}
 			interruptRef.current = null;
@@ -279,23 +276,25 @@ export const Composer = memo(function Composer({
 				deliver(
 					interrupting.restored ? messages : [...texts.map(t => t.trim()).filter(t => t.length > 0), ...messages],
 					true,
-					true,
+					attach,
 				),
 			);
 		};
 		applyCallRef.current = apply;
 		const unsub = callSession.onTranscript(ev => {
 			const box = liveRef.current.text;
+			const el = textareaRef.current;
+			const cursor = el && el.ownerDocument?.activeElement === el ? el.selectionStart : null;
 			apply(
 				ev.kind === "partial"
-					? callDraftPartial(callDraftRef.current, ev.text, box)
-					: callDraftFinal(callDraftRef.current, ev.text, box),
+					? callDraftPartial(callDraftRef.current, ev.text, box, cursor)
+					: callDraftFinal(callDraftRef.current, ev.text, box, cursor),
 			);
 		});
 		return () => {
 			unsub();
-			// Call over: pending speech is sent now, not dropped.
-			apply(callDraftFlush(callDraftRef.current, liveRef.current.text));
+			// Call over: the box stays for the user; only withdrawn messages go out.
+			apply(callDraftHangUp(callDraftRef.current));
 			clearTimeout(reopenRef.current);
 			// Nothing pending carried them: withdrawn messages still go out once the abort lands.
 			const orphan = interruptRef.current;
@@ -559,8 +558,7 @@ export const Composer = memo(function Composer({
 		const val = e.target.value;
 		setText(val);
 		if (callSession) {
-			callDraftRef.current = callDraftUserEdit(callDraftRef.current);
-			setHold("off");
+			callDraftRef.current = callDraftUserEdit(callDraftRef.current, val).draft;
 			stopGrace();
 		}
 		navRef.current.onEdit(val);

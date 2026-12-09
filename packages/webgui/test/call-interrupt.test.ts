@@ -103,8 +103,8 @@ function callWiring(host: FakeHost) {
 		void pending.done.then(texts => deliver(pending.restored ? messages : [...texts, ...messages], true));
 	};
 	return {
-		partial: (t: string) => apply(callDraftPartial(draft, t, box)),
-		final: (t: string) => apply(callDraftFinal(draft, t, box)),
+		partial: (t: string) => apply(callDraftPartial(draft, t, box, null)),
+		final: (t: string) => apply(callDraftFinal(draft, t, box, null)),
 		graceFires: () => apply(callDraftFlush(draft, box)),
 	};
 }

@@ -4,6 +4,7 @@ import {
 	type CallDraftStep,
 	callDraftFinal,
 	callDraftFlush,
+	callDraftHangUp,
 	callDraftPress,
 	callDraftManualSend,
 	callDraftPartial,
@@ -22,6 +23,8 @@ function harness(initialBox = "") {
 	let reopen = false;
 	let interrupts = 0;
 	const sent: string[] = [];
+	/** Caret when the box is focused; null appends at the end. */
+	let cursor: number | null = null;
 	const apply = (s: CallDraftStep): void => {
 		draft = s.draft;
 		if (s.timer === "start") timer = true;
@@ -30,18 +33,25 @@ function harness(initialBox = "") {
 		if (s.interrupt) interrupts++;
 		sent.push(...s.send);
 		if (s.write !== null) box = s.write;
+		if (cursor !== null && s.caret !== undefined) cursor = s.caret;
 	};
 	return {
-		partial: (t: string) => apply(callDraftPartial(draft, t, box)),
-		final: (t: string) => apply(callDraftFinal(draft, t, box)),
+		partial: (t: string) => apply(callDraftPartial(draft, t, box, cursor)),
+		final: (t: string) => apply(callDraftFinal(draft, t, box, cursor)),
+		focus: (at: number | null) => {
+			cursor = at;
+		},
+		get cursor() {
+			return cursor;
+		},
 		fire: () => {
 			if (!timer) return;
 			timer = false;
 			apply(callDraftFlush(draft, box));
 		},
 		restore: (texts: string[]) => apply(callDraftRestore(draft, texts)),
-		get paused() {
-			return draft.paused;
+		get live() {
+			return draft.live;
 		},
 		closeReopen: () => {
 			if (!reopen) return;
@@ -54,7 +64,7 @@ function harness(initialBox = "") {
 		get reopen() {
 			return reopen;
 		},
-		hangUp: () => apply(callDraftFlush(draft, box)),
+		hangUp: () => apply(callDraftHangUp(draft)),
 		press: () => apply(callDraftPress(draft)),
 		release: (tap = false) => apply(callDraftRelease(draft, box, tap)),
 		tap: () => {
@@ -66,8 +76,7 @@ function harness(initialBox = "") {
 		},
 		type: (t: string) => {
 			box = t;
-			draft = callDraftUserEdit(draft);
-			timer = false;
+			apply(callDraftUserEdit(draft, t));
 		},
 		manualSend: () => {
 			const s = callDraftManualSend(draft);
@@ -111,44 +120,99 @@ describe("call draft grace window", () => {
 		expect(h.sent).toEqual(["done"]);
 	});
 
-	test("hang-up with pending text sends it once", () => {
+	test("hang-up leaves the box and sends nothing", () => {
 		const h = harness();
 		h.final("last words");
 		h.hangUp();
 		h.fire();
-		h.hangUp();
-		expect(h.sent).toEqual(["last words"]);
+		expect(h.sent).toEqual([]);
+		expect(h.box).toBe("last words");
 	});
 
-	test("user edit during grace → no send, text stays", () => {
+	test("call started with pasted text: speech appends and the whole box auto-sends", () => {
+		const h = harness("see this:");
+		h.partial("what");
+		expect(h.box).toBe("see this: what");
+		h.final("what is it");
+		expect(h.box).toBe("see this: what is it");
+		h.fire();
+		expect(h.sent).toEqual(["see this: what is it"]);
+		expect(h.box).toBe("");
+	});
+
+	test("focused box: a partial goes in at the caret and the final replaces it in place", () => {
+		const h = harness("alpha omega");
+		h.focus(6);
+		h.partial("beta");
+		expect(h.box).toBe("alpha beta omega");
+		expect(h.live).toEqual({ start: 6, end: 10 });
+		expect(h.cursor).toBe(10);
+		h.final("beta gamma");
+		expect(h.box).toBe("alpha beta gamma omega");
+		expect(h.live).toBeNull();
+		expect(h.cursor).toBe(16);
+		h.partial("delta");
+		expect(h.box).toBe("alpha beta gamma delta omega");
+	});
+
+	test("caret inside a word gets separating spaces on both sides", () => {
+		const h = harness("abcd");
+		h.focus(2);
+		h.final("x");
+		expect(h.box).toBe("ab x cd");
+	});
+
+	test("user edit before the live partial shifts its range", () => {
+		const h = harness("tail");
+		h.partial("one");
+		expect(h.box).toBe("tail one");
+		h.type("my tail one");
+		h.partial("one two");
+		expect(h.box).toBe("my tail one two");
+	});
+
+	test("user edit after the live partial keeps its range", () => {
+		const h = harness("end");
+		h.focus(0);
+		h.partial("one");
+		expect(h.box).toBe("one end");
+		h.type("one end!");
+		h.final("one two");
+		expect(h.box).toBe("one two end!");
+	});
+
+	test("user edit overlapping the live partial makes it theirs; the next speech starts fresh", () => {
+		const h = harness();
+		h.partial("helo");
+		h.type("hello");
+		expect(h.live).toBeNull();
+		h.final("world");
+		expect(h.box).toBe("hello world");
+		h.fire();
+		expect(h.sent).toEqual(["hello world"]);
+	});
+
+	test("user edit cancels the grace timer; the next final restarts it", () => {
 		const h = harness();
 		h.final("draft me");
 		h.type("draft me, edited");
+		expect(h.timer).toBe(false);
 		h.fire();
-		h.hangUp();
-		h.partial("more speech");
-		h.final("more speech");
 		expect(h.sent).toEqual([]);
-		expect(h.box).toBe("draft me, edited");
+		h.final("more");
+		expect(h.timer).toBe(true);
+		h.fire();
+		expect(h.sent).toEqual(["draft me, edited more"]);
 	});
 
-	test("an existing draft at call start is never overwritten or sent", () => {
-		const h = harness("my notes");
-		h.partial("spoken");
-		h.final("spoken");
-		h.fire();
-		expect(h.box).toBe("my notes");
-		expect(h.sent).toEqual([]);
-	});
-
-	test("manual send resumes auto-send", () => {
+	test("manual send resets; later speech auto-sends", () => {
 		const h = harness();
 		h.type("typed");
-		h.final("ignored");
+		h.final("spoken");
 		h.manualSend();
 		h.final("next");
 		h.fire();
-		expect(h.sent).toEqual(["typed", "next"]);
+		expect(h.sent).toEqual(["typed spoken", "next"]);
 	});
 
 	test("held: finals join without starting the timer; release starts it", () => {
@@ -257,15 +321,13 @@ describe("call draft grace window", () => {
 		expect(h.interrupts).toBe(1);
 		h.restore(["first message"]);
 		expect(h.box).toBe("sec");
-		expect(h.paused).toBe(false);
 		h.final("second");
 		h.fire();
 		h.fire();
 		expect(h.sent).toEqual(["first message", "first message", "second"]);
-		expect(h.paused).toBe(false);
 	});
 
-	test("hang-up sends held withdrawn messages once", () => {
+	test("hang-up sends held withdrawn messages once, never the box", () => {
 		const h = harness();
 		h.final("one");
 		h.fire();
@@ -274,6 +336,20 @@ describe("call draft grace window", () => {
 		h.final("two");
 		h.hangUp();
 		h.hangUp();
-		expect(h.sent).toEqual(["one", "one", "two"]);
+		expect(h.sent).toEqual(["one", "one"]);
+		expect(h.box).toBe("two");
+	});
+
+	test("typing while held neither sends nor drops speech", () => {
+		const h = harness();
+		h.tap();
+		h.final("spoken");
+		h.type("spoken typed");
+		h.final("more");
+		h.fire();
+		expect(h.sent).toEqual([]);
+		expect(h.box).toBe("spoken typed more");
+		h.tap();
+		expect(h.timer).toBe(true);
 	});
 });

@@ -7,6 +7,7 @@ import type { CallSession, CallTranscriptEvent } from "../src/lib/call-session";
 const { createRoot } = await import("react-dom/client");
 const { act } = await import("react");
 const { Composer } = await import("../src/components/composer/Composer");
+const { CALL_GRACE_MS } = await import("../src/lib/call-draft");
 
 const g = globalThis as Record<string, unknown>;
 const hadRaf = "requestAnimationFrame" in g;
@@ -93,7 +94,8 @@ async function mount(images: readonly string[]) {
 		chips,
 		startCall: () => render(call.session),
 		say: (text: string) => act(async () => call.say(text)),
-		// Hanging up flushes pending speech at once instead of waiting out the grace window.
+		// The grace timer sends the box once speech has paused.
+		waitGrace: () => act(async () => void (await Bun.sleep(CALL_GRACE_MS + 100))),
 		hangUp: () => render(null),
 	};
 }
@@ -112,6 +114,7 @@ describe("Composer call mode attachments", () => {
 		const c = await mount([IMAGE]);
 		await c.startCall();
 		await c.say("what is in this picture");
+		await c.waitGrace();
 		await c.hangUp();
 		expect(c.sent).toEqual([{ text: "what is in this picture", images: [IMAGE], richText: undefined }]);
 		expect(c.chips()).toBe(0);
@@ -122,6 +125,7 @@ describe("Composer call mode attachments", () => {
 		await paste(c.ta, BIG);
 		await c.startCall();
 		await c.say("review this log");
+		await c.waitGrace();
 		await c.hangUp();
 		expect(c.sent).toHaveLength(1);
 		expect(c.sent[0]!.text).toBe(`review this log\n\n${BIG}`);
@@ -131,5 +135,15 @@ describe("Composer call mode attachments", () => {
 			{ type: "paste", n: 1, content: BIG, wrapped: true },
 		]);
 		expect(c.chips()).toBe(0);
+	});
+
+	test("hang-up leaves unsent speech in the box with its image", async () => {
+		const c = await mount([IMAGE]);
+		await c.startCall();
+		await c.say("not yet");
+		await c.hangUp();
+		expect(c.sent).toEqual([]);
+		expect(c.ta.value).toBe("not yet");
+		expect(c.chips()).toBe(1);
 	});
 });
