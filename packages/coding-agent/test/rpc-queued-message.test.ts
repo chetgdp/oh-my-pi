@@ -9,7 +9,7 @@ import {
 	fitRemoveQueuedMessageResponse,
 } from "@oh-my-pi/pi-coding-agent/modes/rpc/rpc-mode";
 import type { RpcPromptResultFrame, RpcResponse, RpcSessionState } from "@oh-my-pi/pi-coding-agent/modes/rpc/rpc-types";
-import { USER_INTERRUPT_LABEL } from "@oh-my-pi/pi-coding-agent/session/messages";
+import { isSilentAbort, USER_INTERRUPT_LABEL } from "@oh-my-pi/pi-coding-agent/session/messages";
 import { isRecord, readJsonl, removeWithRetries, withTimeout } from "@oh-my-pi/pi-utils";
 import { rejectionOf } from "./helpers/rejection";
 
@@ -288,6 +288,22 @@ describe("RPC queued-message editing", () => {
 			expect(userTexts(messages)).toEqual(expectedUserTurns);
 			// The transcript marks the stop as a deliberate user interrupt, as TUI Esc does.
 			expect(abortedReply(messages)).toMatchObject({ errorMessage: USER_INTERRUPT_LABEL });
+			expect(isSilentAbort(abortedReply(messages) as Parameters<typeof isSilentAbort>[0])).toBe(false);
+		}, 30_000);
+
+		test("silent marks the aborted reply as a silent abort and still returns the queue", async () => {
+			await startStreamingTurn();
+			await client.steer("queued steer");
+
+			expect(await client.abortAndRestoreQueue({ silent: true })).toEqual({
+				steering: [{ text: "queued steer", richText: ["queued steer"] }],
+				followUp: [],
+			});
+			const messages = await transcriptAfterNextPrompt();
+			expect(userTexts(messages)).toEqual(expectedUserTurns);
+			const aborted = abortedReply(messages);
+			expect(aborted).toBeDefined();
+			expect(isSilentAbort(aborted as Parameters<typeof isSilentAbort>[0])).toBe(true);
 		}, 30_000);
 
 		test("records a queued non-user steer without returning or running it", async () => {

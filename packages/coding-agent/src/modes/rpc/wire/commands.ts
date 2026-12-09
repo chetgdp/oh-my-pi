@@ -82,7 +82,8 @@ export const rpcCommands: readonly RpcCommandSpec[] = [
 	},
 	{
 		name: "abort_and_restore_queue",
-		doc: "Withdraw queued user input, then abort the current run; returns the withdrawn input.",
+		doc: "Withdraw queued user input, then abort the current run; returns the withdrawn input. `silent` marks the aborted reply as a silent abort (no interrupt row), as a voice call's barge-in does.",
+		params: { "silent?": "boolean" },
 		result: "AbortAndRestoreQueueResult",
 	},
 	{

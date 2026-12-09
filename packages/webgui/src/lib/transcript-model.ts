@@ -169,6 +169,13 @@ export function clearAllPendingUser(state: TranscriptState): TranscriptState {
 	return { ...state, pendingUser: [] };
 }
 
+/** Drop the first pending echo with `text`: the user withdrew it from the queue before delivery. */
+export function removePendingUser(state: TranscriptState, text: string): TranscriptState {
+	const idx = state.pendingUser.findIndex(item => item.text === text);
+	if (idx < 0) return state;
+	return { ...state, pendingUser: [...state.pendingUser.slice(0, idx), ...state.pendingUser.slice(idx + 1)] };
+}
+
 export function resetTranscriptForResync(state: TranscriptState): TranscriptState {
 	// Saved entries keep their live-assigned React keys; drop sid-indexed live state
 	const savedIds = new Set(state.entries.map(e => e.id));
@@ -914,6 +921,74 @@ export type RowItem =
 	| StopItem
 	| ShimmerItem;
 
+export interface UserRewindTarget {
+	/** Entry to branch on: the FIRST user message of the run. */
+	entryId: string;
+	/** Every text of the run, in order, as one composer draft. */
+	text: string;
+}
+
+/** Text of a user message: the string itself, or its text blocks joined in order. */
+export function userContentText(content: UserItem["content"]): string {
+	if (typeof content === "string") return content;
+	let text = "";
+	for (const block of content) {
+		if (block.type !== "text") continue;
+		text = text.length === 0 ? block.text : `${text}\n${block.text}`;
+	}
+	return text;
+}
+
+/**
+ * RowRenderer renders these as nothing, so they do not visually separate two user
+ * bubbles (an interrupted call turn leaves an empty assistant text row behind).
+ */
+function isInvisibleRow(item: RowItem): boolean {
+	if (item.kind === "assistant-text") return item.text.length === 0;
+	if (item.kind === "assistant-image") return typeof item.source.data !== "string" || item.source.data.length === 0;
+	return false;
+}
+
+/**
+ * Rewind target for the LAST bubble of every run of adjacent user rows. A call's
+ * silent barge-ins leave no visible assistant rows, so their messages flatten
+ * into one run: rewinding any but the last bubble would lose the ones before it.
+ * Any other visible row ends the run; pending rows have no entry to branch on.
+ */
+export function userRewindTargets(items: readonly RowItem[]): Map<string, UserRewindTarget> {
+	const targets = new Map<string, UserRewindTarget>();
+	let firstEntryId: string | undefined;
+	let lastId: string | undefined;
+	let texts: string[] = [];
+	const reset = (): void => {
+		firstEntryId = undefined;
+		lastId = undefined;
+		texts = [];
+	};
+	const flush = (): void => {
+		if (firstEntryId !== undefined && lastId !== undefined) {
+			targets.set(lastId, { entryId: firstEntryId, text: texts.join("\n") });
+		}
+		reset();
+	};
+	for (const item of items) {
+		if (item.kind === "user" && !item.pending && item.entryId !== undefined) {
+			firstEntryId ??= item.entryId;
+			lastId = item.id;
+			const text = userContentText(item.content);
+			if (text.length > 0) texts.push(text);
+			continue;
+		}
+		if (isInvisibleRow(item)) continue;
+		// A visible assistant/tool row ends the run at its last rewindable bubble; a
+		// pending user bubble is the last bubble but has no entry, so the run offers none.
+		if (item.kind === "user") reset();
+		else flush();
+	}
+	flush();
+	return targets;
+}
+
 interface CachedFinishedEntry {
 	key: string;
 	items: RowItem[];
@@ -939,6 +1014,8 @@ interface SavedPrefix {
 	items: readonly RowItem[];
 	lastUserItemIndex: number;
 	hasSeenAssistantSinceUser: boolean;
+	/** Thinking marker of the turn still awaiting its first visible reply; not in `items`. */
+	heldMarker: RowItem | undefined;
 	/** Items up to and including this index end on a row that flushes todo coalescing. */
 	cut: number;
 	head: readonly RowItem[];
@@ -1302,6 +1379,12 @@ function buildSavedPrefix(
 	const toolIds: string[] = [];
 	let lastUserItemIndex = -1;
 	let hasSeenAssistantSinceUser = false;
+	// A `thinking: <level>` marker labels the reply it precedes. Auto thinking records one ahead
+	// of each turn's user message, so a marker followed by a user message is held below that
+	// turn's user messages and placed directly above its first visible reply. Replies with no rows
+	// (a call's silent barge-in) carry it on; a newer marker for the same turn replaces it.
+	let heldMarker: RowItem | undefined;
+	let heldForTurn = false;
 
 	// Finished entries (memoized by entry reference to prevent Markdown re-parsing on deltas)
 	let prevEntry: SessionEntry | undefined;
@@ -1336,6 +1419,23 @@ function buildSavedPrefix(
 			items[lastUserItemIndex] = { ...targetUser, reaction };
 		}
 
+		if (entry.type === "thinking_level_change") {
+			// A mid-turn change keeps its place; one held for a turn yields to the newer level.
+			if (heldMarker !== undefined && !heldForTurn) items.push(heldMarker);
+			heldMarker = entryItems[0];
+			heldForTurn = false;
+			continue;
+		}
+		if (heldMarker !== undefined) {
+			const role = entry.type === "message" ? entry.message.role : undefined;
+			if (role === "user") {
+				heldForTurn = true;
+			} else if (entryItems.length > 0 && (role === "assistant" || !heldForTurn)) {
+				items.push(heldMarker);
+				heldMarker = undefined;
+			}
+		}
+
 		for (const item of entryItems) {
 			items.push(item);
 			if (item.kind === "user") {
@@ -1347,6 +1447,12 @@ function buildSavedPrefix(
 				toolIds.push(item.toolCallId);
 			}
 		}
+	}
+
+	// A level changed with no user message after it (e.g. while idle) shows where it happened.
+	if (heldMarker !== undefined && !heldForTurn) {
+		items.push(heldMarker);
+		heldMarker = undefined;
 	}
 
 	const activeSnapshot = new Map<string, ActiveTool>();
@@ -1374,6 +1480,7 @@ function buildSavedPrefix(
 		items,
 		lastUserItemIndex,
 		hasSeenAssistantSinceUser,
+		heldMarker,
 		cut,
 		head,
 		headUserIndex,
@@ -1430,6 +1537,8 @@ export function flattenEntries(
 	const lastUserItemIndex = prefix.lastUserItemIndex;
 	let hasSeenAssistantSinceUser = prefix.hasSeenAssistantSinceUser;
 	let targetUser: UserItem | undefined;
+	// The held marker goes directly above the first live reply that shows rows.
+	let heldMarker = prefix.heldMarker;
 
 	// Live streams rendered below finished entries, ordered by stream id
 	if (live.size > 0) {
@@ -1442,6 +1551,7 @@ export function flattenEntries(
 				hasUserTarget = true;
 				hasSeenAssistantSinceUser = true;
 			}
+			const rowsBefore = items.length;
 			const reaction = flattenAssistant(
 				items,
 				stream.message,
@@ -1452,6 +1562,10 @@ export function flattenEntries(
 				undefined,
 				hasUserTarget,
 			);
+			if (heldMarker !== undefined && items.length > rowsBefore) {
+				items.splice(rowsBefore, 0, heldMarker);
+				heldMarker = undefined;
+			}
 			if (reaction !== undefined && lastUserItemIndex !== -1) {
 				// A user row always ends the head, so the target lives there.
 				targetUser = { ...(targetUser ?? (prefix.items[lastUserItemIndex] as UserItem)), reaction };

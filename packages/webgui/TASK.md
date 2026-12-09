@@ -21,7 +21,7 @@ Finished work lives in HISTORY.md
   - replace tstt with Otis as the speech server: proposal and checks for the Otis agent in `~/Code/voice-ml/otis/docs/streaming-server-proposal.md`; the webgui needs no change
   - Wren drops the last segments of some replies (server side, `stale_batch_close`): `~/Code/voice-ml/wren/docs/issue-truncated-speech.md`. Rule out the webgui barge-in `/stop` and active claims first
   - barge-in uses Wren's global stop, not this session's channel
-  - a refused `/ws/call` upgrade shows only "Could not connect to call server", not the real status (401, 409)
+  - a refused `/ws/call` upgrade shows only "Could not connect to call server", not the real status (401)
 
 #### this is all "new UX"
 - https://webdev.teknium.io/ idk but make it nice

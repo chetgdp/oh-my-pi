@@ -741,6 +741,110 @@ describe("v3 reducer: final review regressions", () => {
 		expect(rowsFor(makeAssistantMessage([], { stopReason: "aborted" }))).toHaveLength(1);
 	});
 
+	describe("thinking level markers", () => {
+		const SILENT = { stopReason: "aborted", errorId: 0x0200_0000 } as const;
+		let seq = 0;
+		const base = () => ({ id: `e${++seq}`, parentId: null, timestamp: "2026-09-24T12:00:00.000Z" });
+		const think = (level: string) =>
+			({ ...base(), type: "thinking_level_change", thinkingLevel: level, configured: "auto" }) as SessionEntry;
+		const user = (text: string) =>
+			({ ...base(), type: "message", message: { role: "user", content: text, timestamp: 1 } }) as SessionEntry;
+		const reply = (message: AssistantMessage) => ({ ...base(), type: "message", message }) as SessionEntry;
+		const usage = () => ({ ...base(), type: "model_usage" }) as unknown as SessionEntry;
+		const shape = (rows: readonly RowItem[]) =>
+			rows.map(r =>
+				r.kind === "marker" ? `marker:${r.text}` : r.kind === "user" ? `user:${String(r.content)}` : r.kind,
+			);
+		const rowsOf = (entries: SessionEntry[]) =>
+			shape(flattenEntries(entries, new Map(), new Map(), new Map(), false, [], new Map()));
+		const answer = () => makeAssistantMessage([{ type: "text", text: "answer" }]);
+		/** A call's session order: each turn's level precedes its user message; barge-ins abort silently. */
+		const stacked = (): SessionEntry[] => [
+			think("high"),
+			user("one"),
+			reply(makeAssistantMessage([], SILENT)),
+			usage(),
+			think("low"),
+			user("two"),
+			reply(makeAssistantMessage([], SILENT)),
+			usage(),
+			user("three"),
+		];
+
+		it("sit between a turn's user message and its reply", () => {
+			expect(rowsOf([think("low"), user("one"), reply(answer())])).toEqual([
+				"user:one",
+				"marker:thinking: low",
+				"assistant-text",
+			]);
+		});
+
+		it("show once, latest level, below user messages stacked by call barge-ins", () => {
+			expect(rowsOf([...stacked(), reply(answer())])).toEqual([
+				"user:one",
+				"user:two",
+				"user:three",
+				"marker:thinking: low",
+				"assistant-text",
+			]);
+			expect(
+				rowsOf([
+					think("low"),
+					user("Nice."),
+					reply(makeAssistantMessage([], SILENT)),
+					think("high"),
+					user("Okay, well"),
+					reply(answer()),
+				]),
+			).toEqual(["user:Nice.", "user:Okay, well", "marker:thinking: high", "assistant-text"]);
+		});
+
+		it("keep their place when the level changes mid-turn or while idle", () => {
+			expect(rowsOf([user("one"), reply(answer()), think("high"), reply(answer()), think("low")])).toEqual([
+				"user:one",
+				"assistant-text",
+				"marker:thinking: high",
+				"assistant-text",
+				"marker:thinking: low",
+			]);
+		});
+
+		it("behave the same when every entry and the reply arrive live", () => {
+			let state = emptyTranscriptState();
+			for (const entry of stacked()) state = applyV3Event(state, { type: "entry", entry });
+			expect(shape(buildTranscriptRows(state))).toEqual(["user:one", "user:two", "user:three"]);
+			state = applyV3Event(state, { type: "msg_start", sid: 9, message: makeAssistantMessage([]) });
+			// No line until the reply shows something, and none for a reply that ends silently empty.
+			expect(shape(buildTranscriptRows(state, true))).toEqual(["user:one", "user:two", "user:three"]);
+			state = applyV3Event(state, { type: "msg_end", sid: 9, message: answer() });
+			expect(shape(buildTranscriptRows(state))).toEqual([
+				"user:one",
+				"user:two",
+				"user:three",
+				"marker:thinking: low",
+				"assistant-text",
+			]);
+		});
+
+		it("stay above content streamed before a barge-in and above a plain abort's row", () => {
+			expect(
+				rowsOf([
+					think("low"),
+					user("one"),
+					reply(makeAssistantMessage([{ type: "text", text: "partial" }], SILENT)),
+				]),
+			).toEqual(["user:one", "marker:thinking: low", "assistant-text"]);
+			expect(
+				rowsOf([
+					think("low"),
+					user("one"),
+					reply(makeAssistantMessage([], { stopReason: "aborted" })),
+					user("two"),
+				]),
+			).toEqual(["user:one", "marker:thinking: low", "stop", "user:two"]);
+		});
+	});
+
 	it("tool_output with replace resets partialResult instead of appending", () => {
 		let state = applyV3Event(emptyTranscriptState(), { type: "tool_output", toolCallId: "w", text: "poll 1" });
 		state = applyV3Event(state, { type: "tool_output", toolCallId: "w", text: " more" });

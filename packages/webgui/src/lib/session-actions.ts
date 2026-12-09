@@ -90,17 +90,23 @@ export function abort(sink: SessionCommandSink): Promise<RpcResponseFor<"abort">
 	return sink.request({ type: "abort" });
 }
 
-export function abortAndRestoreQueue(sink: SessionCommandSink): Promise<RpcResponseFor<"abort_and_restore_queue">> {
-	return sink.request({ type: "abort_and_restore_queue" });
+/** `silent`: a call's barge-in; the host stamps the aborted reply so no interrupt row renders. */
+export function abortAndRestoreQueue(
+	sink: SessionCommandSink,
+	options?: { silent?: boolean },
+): Promise<RpcResponseFor<"abort_and_restore_queue">> {
+	return sink.request(
+		options?.silent ? { type: "abort_and_restore_queue", silent: true } : { type: "abort_and_restore_queue" },
+	);
 }
 
-/** Drop one queued message; the host answers with a `queue_update` frame. */
-export async function removeQueuedMessage(
+/** Withdraw one queued message; the host answers with a `queue_update` frame and returns its images. */
+export function removeQueuedMessage(
 	sink: SessionCommandSink,
 	message: string,
 	queue: "steering" | "followUp",
-): Promise<void> {
-	await sink.request({ type: "remove_queued_message", message, queue });
+): Promise<RpcResponseFor<"remove_queued_message">> {
+	return sink.request({ type: "remove_queued_message", message, queue });
 }
 
 export interface ComposerDraft {

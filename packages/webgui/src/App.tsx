@@ -52,6 +52,7 @@ import type { PinnedAgentRow } from "./lib/pinned-subagents-model";
 import { ControlCenter, useLegacyControlCenterLink } from "./components/shell/ControlCenter";
 import type { ControlCenterPanel, ControlCenterView, ThinkingOption } from "./components/shell/ControlCenter";
 import { CallSession } from "./lib/call-session";
+import { CALL_INTERRUPT_WAIT_MS, waitForInputSettled } from "./lib/call-interrupt";
 import { pickAlert } from "./lib/alert-priority";
 import { isOffline, liveLine } from "./lib/live-line";
 import type { LiveLineFocus } from "./lib/live-line";
@@ -653,31 +654,50 @@ export function App(): ReactNode {
 		});
 	}
 
-	const handleAbort = useCallback((): void => {
+	/**
+	 * Esc / Stop. Resolves once the host has handled the abort (never rejects). Withdrawn
+	 * queued messages go back into the draft; with `takeText` their texts are returned to
+	 * the caller instead (images still go to the draft).
+	 */
+	const abortTurn = useCallback(async (takeText: boolean): Promise<readonly string[]> => {
 		const attached = attachRef.current;
-		if (!attached) return;
+		if (!attached) return [];
 		const { client, store } = attached;
 		const curFocus = snapRef.current.focus;
 		if (curFocus) {
 			// Interrupts only the focused agent's current turn; Stop never kills it.
-			interruptAgent(client, curFocus.agentId).catch((err: unknown) => {
+			await interruptAgent(client, curFocus.agentId).catch((err: unknown) => {
 				notify("error", err instanceof Error ? err.message : "Failed to interrupt agent");
 			});
-			return;
+			return [];
 		}
-		abortAndRestoreQueue(client)
-			.then(resp => {
-				if (resp?.success && resp.data) {
-					const cleared = [...(resp.data.steering ?? []), ...(resp.data.followUp ?? [])];
-					store.clearAllPendingUser();
-					const newDraft = restoreClearedMessagesToDraft(composerDraftRef.current, cleared);
-					store.restoreDraft(newDraft);
-				}
-			})
-			.catch(() => {
-				notify("error", "Failed to abort");
-			});
+		// The call must not drop a message it just sent: the abort cancels input the host has
+		// neither recorded nor queued, so wait for that first (queued input comes back below).
+		if (takeText) await waitForInputSettled(store, CALL_INTERRUPT_WAIT_MS);
+		if (attachRef.current !== attached) return [];
+		try {
+			// The call's barge-in aborts silently: its transcript stays a plain run of user messages.
+			const resp = await abortAndRestoreQueue(client, { silent: takeText });
+			if (!resp?.success || !resp.data) return [];
+			const cleared = [...(resp.data.steering ?? []), ...(resp.data.followUp ?? [])];
+			if (!takeText) {
+				store.clearAllPendingUser();
+				store.restoreDraft(restoreClearedMessagesToDraft(composerDraftRef.current, cleared));
+				return [];
+			}
+			// Only the withdrawn messages lose their echo; anything else in flight keeps it.
+			for (const m of cleared) store.withdrawPendingUser(m.text);
+			if (cleared.some(m => m.images && m.images.length > 0)) {
+				const imagesOnly = cleared.map(m => ({ ...m, text: "" }));
+				store.restoreDraft(restoreClearedMessagesToDraft(composerDraftRef.current, imagesOnly));
+			}
+			return cleared.map(m => m.text);
+		} catch {
+			notify("error", "Failed to abort");
+			return [];
+		}
 	}, []);
+	const handleAbort = useCallback((): void => void abortTurn(false), [abortTurn]);
 
 	const handleRename = useCallback(async (newName: string): Promise<boolean> => {
 		const attached = attachRef.current;
@@ -696,12 +716,14 @@ export function App(): ReactNode {
 		return false;
 	}, []);
 
-	const handleRewind = useCallback(async (entryId: string): Promise<void> => {
+	const handleRewind = useCallback(async (entryId: string, text: string): Promise<void> => {
 		const attached = attachRef.current;
 		if (!attached) return;
-		const { client } = attached;
+		const { client, store } = attached;
 		try {
 			await branch(client, entryId);
+			// Branch drops the entry too; the run's texts come back as one draft.
+			store.restoreDraft({ text });
 			notify("info", "Rewound session");
 		} catch (err: unknown) {
 			notify("error", err instanceof Error ? err.message : String(err));
@@ -824,7 +846,18 @@ export function App(): ReactNode {
 			void call.hangUp();
 		};
 	}, [call]);
-	const composerCall = useMemo(() => ({ session: call, onToggle: toggleCall }), [call, toggleCall]);
+	const composerCall = useMemo(
+		() => ({
+			session: call,
+			onToggle: toggleCall,
+			// Speech right after an auto-send: interrupt the reply exactly like Esc.
+			interrupt: (): Promise<readonly string[]> => {
+				void stopSpeaking();
+				return abortTurn(true);
+			},
+		}),
+		[call, toggleCall, abortTurn],
+	);
 	const openCc = useCallback(() => setCcOpen(true), []);
 	useLegacyControlCenterLink(route, view => {
 		setCcView(view);
@@ -893,11 +926,22 @@ export function App(): ReactNode {
 	);
 
 	const handleRemoveQueued = useCallback((message: string, queue: "steering" | "followUp") => {
-		const c = attachRef.current?.client;
-		if (!c) return;
-		removeQueuedMessage(c, message, queue).catch((err: unknown) => {
-			notify("error", `Failed to remove queued message${err instanceof Error ? `: ${err.message}` : ""}`);
-		});
+		const attached = attachRef.current;
+		if (!attached) return;
+		const { client, store } = attached;
+		// The queue chip hid this message's pending echo; withdrawn, it must not render as sent.
+		store.withdrawPendingUser(message);
+		removeQueuedMessage(client, message, queue)
+			.then(resp => {
+				if (!resp.success || !resp.data?.removed) return;
+				// Like the TUI: withdrawn input returns to the composer ahead of the draft.
+				store.restoreDraft(
+					restoreClearedMessagesToDraft(composerDraftRef.current, [{ text: message, images: resp.data.images }]),
+				);
+			})
+			.catch((err: unknown) => {
+				notify("error", `Failed to remove queued message${err instanceof Error ? `: ${err.message}` : ""}`);
+			});
 	}, []);
 
 	const handleOpenPanel = useCallback(

@@ -2,7 +2,14 @@ import { ArrowDown } from "lucide-react";
 import type { ReactNode } from "react";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { RpcConnectionState } from "../../lib/rpc-client";
-import { type RowItem, type TranscriptState, extractToolResults, flattenEntries } from "../../lib/transcript-model";
+import {
+	type RowItem,
+	type TranscriptState,
+	type UserRewindTarget,
+	extractToolResults,
+	flattenEntries,
+	userRewindTargets,
+} from "../../lib/transcript-model";
 import { type BrowserResizeObserver, browserWindow } from "../../lib/dom";
 import { Markdown } from "./Markdown";
 import { ToolCard } from "./ToolCard";
@@ -44,6 +51,7 @@ const RowRenderer = memo(function RowRenderer({
 	item,
 	expandAll,
 	onRewind,
+	rewind,
 	canRewind,
 	onRetry,
 	host,
@@ -51,7 +59,9 @@ const RowRenderer = memo(function RowRenderer({
 }: {
 	item: RowItem;
 	expandAll: boolean;
-	onRewind?: (entryId: string) => void;
+	onRewind?: (entryId: string, text: string) => void;
+	/** Run target when this row is the last bubble of adjacent user messages. */
+	rewind?: UserRewindTarget;
 	canRewind?: boolean;
 	onRetry?: () => void;
 	host?: ToolRenderHost;
@@ -64,8 +74,8 @@ const RowRenderer = memo(function RowRenderer({
 					content={item.content}
 					timestamp={item.timestamp}
 					pending={item.pending}
-					entryId={item.entryId}
 					reaction={item.reaction}
+					rewind={rewind}
 					onRewind={onRewind}
 					canRewind={canRewind}
 				/>
@@ -170,7 +180,8 @@ interface RowProps {
 	item: RowItem;
 	isLast: boolean;
 	expandAll: boolean;
-	onRewind?: (entryId: string) => void;
+	onRewind?: (entryId: string, text: string) => void;
+	rewind?: UserRewindTarget;
 	canRewind: boolean;
 	onRetry?: () => void;
 	canRetry: boolean;
@@ -183,6 +194,7 @@ const TranscriptRow = memo(function TranscriptRow({
 	isLast,
 	expandAll,
 	onRewind,
+	rewind,
 	canRewind,
 	onRetry,
 	canRetry,
@@ -201,6 +213,7 @@ const TranscriptRow = memo(function TranscriptRow({
 				expandAll={expandAll}
 				host={host}
 				onRewind={onRewind}
+				rewind={rewind}
 				canRewind={canRewind}
 				onRetry={onRetry}
 				canRetry={canRetry}
@@ -247,7 +260,7 @@ export interface TranscriptViewProps {
 	streaming: boolean;
 	expandAll: boolean;
 	onLoadOlder?: () => Promise<void>;
-	onRewind?: (entryId: string) => void;
+	onRewind?: (entryId: string, text: string) => void;
 	onRetry?: () => void;
 	/** Host capabilities for tool cards (agent drill-down links). */
 	toolHost?: ToolRenderHost;
@@ -330,6 +343,8 @@ export function TranscriptView({
 		() => flattenEntries(entries, results, activeTools, live, isWorking, pendingUser, entryKeys),
 		[entries, results, activeTools, live, isWorking, pendingUser, entryKeys],
 	);
+	// Only the last bubble of adjacent user messages rewinds; it branches on the first one.
+	const rewinds = useMemo(() => userRewindTargets(items), [items]);
 
 	const parentRef = useRef<HTMLDivElement | null>(null);
 	const atBottomRef = useRef(true);
@@ -699,6 +714,7 @@ export function TranscriptView({
 						expandAll={expandAll}
 						host={toolHost}
 						onRewind={onRewind}
+						rewind={canAct ? rewinds.get(item.id) : undefined}
 						canRewind={canAct}
 						onRetry={onRetry}
 						canRetry={canAct}

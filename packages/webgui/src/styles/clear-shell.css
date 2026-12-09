@@ -363,6 +363,23 @@ html.ui-clear .cc-tile {
 	color: var(--clear-fg);
 }
 
+/* Floating over the transcript, so unlike a tile it needs its own blur to stay legible. */
+html.ui-clear .tr-user-menu {
+	border: var(--clear-glass-border);
+	border-top-color: var(--clear-glass-border-lit);
+	background: var(--clear-glass-bg);
+	-webkit-backdrop-filter: blur(20px) saturate(1.4);
+	backdrop-filter: blur(20px) saturate(1.4);
+}
+
+html.ui-clear .tr-user-menu-item {
+	color: var(--clear-fg);
+}
+
+html.ui-clear .tr-user-menu-item:active {
+	background: color-mix(in oklab, var(--clear-fg) 14%, transparent);
+}
+
 html.ui-clear :is(.cc-seg, .cc-meter) {
 	background: color-mix(in oklab, var(--clear-fg) 10%, transparent);
 }

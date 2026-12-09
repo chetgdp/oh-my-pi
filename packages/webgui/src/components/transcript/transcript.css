@@ -294,43 +294,119 @@
 	}
 }
 
-/* The bottom-right corner is the speech tail; the user's action stays clear of it. */
-.tr-msg-foot--start {
-	justify-content: flex-start;
-	margin: 2px 0 -6px -8px;
-}
-
+/* Rewind lives in the bubble's bottom-right corner, invisible until the bubble is hovered.
+ * The 24px box keeps a real hit area without adding a footer row under multi-line text; the
+ * extra right padding holds the last word clear of the 14px glyph on one-line bubbles. */
 .tr-rewind-btn {
+	position: absolute;
+	right: 4px;
+	bottom: 4px;
 	display: inline-flex;
 	align-items: center;
+	justify-content: center;
 	gap: 4px;
+	min-width: 24px;
+	height: 24px;
+	padding: 0 3px;
 	background: none;
 	border: 1px solid transparent;
 	border-radius: var(--radius-sm);
 	color: inherit;
-	opacity: 0.75;
+	opacity: 0;
+	pointer-events: none;
 	font-family: var(--font-ui);
 	font-size: calc(11px * var(--font-scale));
 	line-height: 1;
-	padding: 0 8px;
 	cursor: pointer;
-	min-height: var(--tr-act);
+	transition: opacity 0.12s ease;
 }
 
-@media (pointer: fine) {
-	.tr-rewind-btn:hover {
+@media (hover: hover) {
+	.tr-row--user .tr-body:has(.tr-rewind-btn) {
+		padding-right: 34px;
+	}
+
+	.tr-row--user:hover .tr-rewind-btn,
+	.tr-rewind-btn:focus-visible {
+		opacity: 0.75;
+		pointer-events: auto;
+	}
+
+	.tr-row--user:hover .tr-rewind-btn:hover,
+	.tr-rewind-btn:focus-visible {
 		opacity: 1;
-		background: color-mix(in oklch, currentColor 12%, transparent);
 	}
 }
 
 .tr-rewind-btn--armed {
+	width: auto;
+	pointer-events: auto;
 	background: color-mix(in oklch, var(--warn) 15%, var(--bg));
 	border-color: var(--warn);
 	color: var(--warn);
 	font-weight: 600;
 	opacity: 1;
 }
+
+/* Touch uses the long-press menu instead. */
+@media (hover: none) {
+	.tr-rewind-btn {
+		display: none;
+	}
+
+	.tr-row--user .tr-body {
+		-webkit-touch-callout: none;
+	}
+}
+
+/* While a hold is still undecided, keep iOS from starting a text selection or callout under the finger. */
+.tr-body--pressing {
+	-webkit-user-select: none;
+	user-select: none;
+	-webkit-touch-callout: none;
+}
+
+.tr-menu-backdrop {
+	position: fixed;
+	inset: 0;
+	z-index: 149;
+	background: transparent;
+}
+
+.tr-user-menu {
+	position: fixed;
+	z-index: 150;
+	display: flex;
+	flex-direction: column;
+	min-width: 148px;
+	padding: 4px;
+	background: var(--bg-raised);
+	border: 1px solid var(--border);
+	border-radius: 16px;
+	box-shadow: 0 8px 30px color-mix(in oklch, black 35%, transparent);
+}
+
+.tr-user-menu-item {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	width: 100%;
+	min-height: 40px;
+	padding: 0 12px;
+	border: 0;
+	border-radius: 12px;
+	background: none;
+	color: var(--fg);
+	font-family: var(--font-ui);
+	font-size: calc(14px * var(--font-scale));
+	text-align: left;
+	cursor: pointer;
+}
+
+.tr-user-menu-item:active {
+	background: color-mix(in oklch, var(--fg) 10%, transparent);
+}
+
 
 .tr-row--assistant .tr-body {
 	gap: 8px;

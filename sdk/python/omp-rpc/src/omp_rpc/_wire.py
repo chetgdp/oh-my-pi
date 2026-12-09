@@ -3737,9 +3737,11 @@ class WireClient:
         params: dict[str, object] = {}
         self._command("abort", params)
 
-    def abort_and_restore_queue(self) -> AbortAndRestoreQueueResult:
-        """Withdraw queued user input, then abort the current run; returns the withdrawn input."""
+    def abort_and_restore_queue(self, silent: bool | None = None) -> AbortAndRestoreQueueResult:
+        """Withdraw queued user input, then abort the current run; returns the withdrawn input. `silent` marks the aborted reply as a silent abort (no interrupt row), as a voice call's barge-in does."""
         params: dict[str, object] = {}
+        if silent is not None:
+            params["silent"] = silent
         return parse_abort_and_restore_queue_result(self._command("abort_and_restore_queue", params), "abort_and_restore_queue")
 
     def abort_and_deliver_queue(self) -> AbortAndDeliverQueueResult:

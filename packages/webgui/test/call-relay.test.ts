@@ -16,6 +16,8 @@ let token: string;
 let wsBase: string;
 /** Resolvers waiting for the fake tstt to see an upstream socket close. */
 const sttClosed: (() => void)[] = [];
+let sttOpen = 0;
+let sttMaxOpen = 0;
 
 interface CallClient {
 	ws: WebSocket;
@@ -31,12 +33,15 @@ beforeAll(async () => {
 		},
 		websocket: {
 			open(ws) {
+				sttOpen++;
+				sttMaxOpen = Math.max(sttMaxOpen, sttOpen);
 				ws.send(JSON.stringify({ type: "hello", models: ["m"], default: "m", web_default: "m", config: {} }));
 			},
 			message(ws, msg) {
 				ws.send(msg);
 			},
 			close() {
+				sttOpen--;
 				sttClosed.shift()?.();
 			},
 		},
@@ -118,24 +123,21 @@ describe("/ws/call", () => {
 		await done;
 	});
 
-	it("allows one call at a time", async () => {
+	it("a new call replaces an open one without overlapping stt sessions", async () => {
+		while (sttOpen > 0) {
+			const gone = Promise.withResolvers<void>();
+			sttClosed.push(gone.resolve);
+			await gone.promise;
+		}
+		sttMaxOpen = 0;
 		const first = await openCall();
-		const res = await fetch(`http://127.0.0.1:${server.port}/ws/call`, {
-			headers: {
-				upgrade: "websocket",
-				connection: "upgrade",
-				"sec-websocket-version": "13",
-				"sec-websocket-key": "dGhlIHNhbXBsZSBub25jZQ==",
-				"sec-websocket-protocol": `omp-webgui, omp-auth.${token}`,
-			},
-		});
-		expect(res.status).toBe(409);
-		// The daemon closes upstream from its close handler, after releasing the call slot.
-		const released = Promise.withResolvers<void>();
-		sttClosed.push(released.resolve);
-		first.ws.close();
-		await released.promise;
+		const firstClosed = closed(first.ws);
 		const second = await openCall();
+		expect((await firstClosed).code).toBe(4000);
+		// tstt serves one session; the replacement may connect only after the old one closed.
+		expect(sttMaxOpen).toBe(1);
+		second.ws.send("ping");
+		expect(await second.next()).toBe("ping");
 		const done = closed(second.ws);
 		second.ws.close();
 		await done;

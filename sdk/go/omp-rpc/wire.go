@@ -8435,10 +8435,15 @@ func (c Commands) AbortAndPrompt(ctx context.Context, p AbortAndPromptCommand) e
 	return c.call(ctx, "abort_and_prompt", p, 0, nil)
 }
 
-// AbortAndRestoreQueue sends "abort_and_restore_queue": Withdraw queued user input, then abort the current run; returns the withdrawn input.
-func (c Commands) AbortAndRestoreQueue(ctx context.Context) (AbortAndRestoreQueueResult, error) {
+// AbortAndRestoreQueueCommand holds the parameters of "abort_and_restore_queue".
+type AbortAndRestoreQueueCommand struct {
+	Silent *bool `json:"silent,omitempty"`
+}
+
+// AbortAndRestoreQueue sends "abort_and_restore_queue": Withdraw queued user input, then abort the current run; returns the withdrawn input. `silent` marks the aborted reply as a silent abort (no interrupt row), as a voice call's barge-in does.
+func (c Commands) AbortAndRestoreQueue(ctx context.Context, p AbortAndRestoreQueueCommand) (AbortAndRestoreQueueResult, error) {
 	var out AbortAndRestoreQueueResult
-	err := c.call(ctx, "abort_and_restore_queue", nil, 0, &out)
+	err := c.call(ctx, "abort_and_restore_queue", p, 0, &out)
 	return out, err
 }
 

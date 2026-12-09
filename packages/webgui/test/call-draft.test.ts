@@ -8,6 +8,8 @@ import {
 	callDraftManualSend,
 	callDraftPartial,
 	callDraftRelease,
+	callDraftReopenClose,
+	callDraftRestore,
 	callDraftUserEdit,
 	startCallDraft,
 } from "../src/lib/call-draft";
@@ -17,12 +19,16 @@ function harness(initialBox = "") {
 	let draft: CallDraft = startCallDraft(initialBox);
 	let box = initialBox;
 	let timer = false;
+	let reopen = false;
+	let interrupts = 0;
 	const sent: string[] = [];
 	const apply = (s: CallDraftStep): void => {
 		draft = s.draft;
 		if (s.timer === "start") timer = true;
 		else if (s.timer === "cancel") timer = false;
-		if (s.send !== null) sent.push(s.send);
+		if (s.reopen) reopen = s.reopen === "start";
+		if (s.interrupt) interrupts++;
+		sent.push(...s.send);
 		if (s.write !== null) box = s.write;
 	};
 	return {
@@ -32,6 +38,21 @@ function harness(initialBox = "") {
 			if (!timer) return;
 			timer = false;
 			apply(callDraftFlush(draft, box));
+		},
+		restore: (texts: string[]) => apply(callDraftRestore(draft, texts)),
+		get paused() {
+			return draft.paused;
+		},
+		closeReopen: () => {
+			if (!reopen) return;
+			reopen = false;
+			apply(callDraftReopenClose(draft));
+		},
+		get interrupts() {
+			return interrupts;
+		},
+		get reopen() {
+			return reopen;
 		},
 		hangUp: () => apply(callDraftFlush(draft, box)),
 		press: () => apply(callDraftPress(draft)),
@@ -45,13 +66,14 @@ function harness(initialBox = "") {
 		},
 		type: (t: string) => {
 			box = t;
-			draft = callDraftUserEdit();
+			draft = callDraftUserEdit(draft);
 			timer = false;
 		},
 		manualSend: () => {
-			sent.push(box);
+			const s = callDraftManualSend(draft);
+			sent.push(...s.send, box);
 			box = "";
-			draft = callDraftManualSend();
+			draft = s.draft;
 		},
 		get box() {
 			return box;
@@ -196,5 +218,62 @@ describe("call draft grace window", () => {
 		h.release(false);
 		expect(h.hold).toBe("latched");
 		expect(h.timer).toBe(false);
+	});
+
+	test("speech inside the reopen window interrupts once, then sends as usual", () => {
+		const h = harness();
+		h.final("first");
+		h.fire();
+		expect(h.sent).toEqual(["first"]);
+		expect(h.reopen).toBe(true);
+		h.partial("wait");
+		expect(h.interrupts).toBe(1);
+		expect(h.reopen).toBe(false);
+		h.partial("wait actually");
+		h.final("wait actually no");
+		expect(h.interrupts).toBe(1);
+		h.fire();
+		expect(h.sent).toEqual(["first", "wait actually no"]);
+		expect(h.interrupts).toBe(1);
+	});
+
+	test("speech after the reopen window closes does not interrupt", () => {
+		const h = harness();
+		h.final("first");
+		h.fire();
+		h.closeReopen();
+		h.partial("more");
+		h.final("more");
+		h.fire();
+		expect(h.interrupts).toBe(0);
+		expect(h.sent).toEqual(["first", "more"]);
+	});
+
+	test("withdrawn messages resend separately, in order, ahead of the new speech", () => {
+		const h = harness();
+		h.final("first message");
+		h.fire();
+		h.partial("sec");
+		expect(h.interrupts).toBe(1);
+		h.restore(["first message"]);
+		expect(h.box).toBe("sec");
+		expect(h.paused).toBe(false);
+		h.final("second");
+		h.fire();
+		h.fire();
+		expect(h.sent).toEqual(["first message", "first message", "second"]);
+		expect(h.paused).toBe(false);
+	});
+
+	test("hang-up sends held withdrawn messages once", () => {
+		const h = harness();
+		h.final("one");
+		h.fire();
+		h.partial("two");
+		h.restore(["one"]);
+		h.final("two");
+		h.hangUp();
+		h.hangUp();
+		expect(h.sent).toEqual(["one", "one", "two"]);
 	});
 });

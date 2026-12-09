@@ -15,6 +15,7 @@ export interface CallData {
 	upstream?: WebSocket;
 	/** Browser frames received before the upstream socket opened. */
 	queued?: (string | Uint8Array)[];
+	socket?: CallSocket;
 }
 
 /** Per-socket data for every WebSocket the daemon accepts, dispatched by `kind`. */
@@ -22,8 +23,11 @@ export type SocketData = RelayData | CallData;
 
 type CallSocket = ServerWebSocket<CallData>;
 
-/** Set from a successful upgrade until that socket closes; a second upgrade meanwhile gets 409. */
-let callOpen = false;
+// A phone that drops off (app swiped away, network change) can leave its socket open for
+// minutes, and tstt serves one session, so the newest call replaces the old one.
+let activeCall: CallData | null = null;
+/** Resolves once the replaced call's tstt session has closed; tstt refuses a second session. */
+let released: Promise<void> = Promise.resolve();
 
 /**
  * Upgrade `GET /ws/call`. Returns `null` when the path does not match, a `Response`
@@ -31,7 +35,18 @@ let callOpen = false;
  */
 export function upgradeCall(req: Request, url: URL, server: Server<SocketData>): Response | null | undefined {
 	if (url.pathname !== CALL_PATH) return null;
-	if (callOpen) return new Response("call already open", { status: 409 });
+	if (activeCall) {
+		const old = activeCall;
+		activeCall = null;
+		const upstream = old.upstream;
+		if (upstream && upstream.readyState !== WebSocket.CLOSED) {
+			const { promise, resolve } = Promise.withResolvers<void>();
+			upstream.addEventListener("close", () => resolve());
+			released = promise;
+			upstream.close(1000, "replaced");
+		}
+		if (old.socket) closeBrowser(old.socket, 4000, "replaced by a newer call");
+	}
 	const data: CallData = { kind: "call", queued: [] };
 	// Same subprotocol rule as the relay: select only the fixed protocol, never echo the key.
 	const offered = req.headers.get("sec-websocket-protocol");
@@ -39,7 +54,7 @@ export function upgradeCall(req: Request, url: URL, server: Server<SocketData>):
 		? server.upgrade(req, { data, headers: { "Sec-WebSocket-Protocol": WS_PROTOCOL } })
 		: server.upgrade(req, { data });
 	if (!ok) return new Response("upgrade failed", { status: 500 });
-	callOpen = true;
+	activeCall = data;
 	return undefined;
 }
 
@@ -58,29 +73,10 @@ function sendableCode(code: number): number {
 
 export const callWebSocketHandler: WebSocketHandler<CallData> = {
 	open(ws) {
-		// Origin-less client: tstt accepts loopback clients without an Origin header.
-		const upstream = new WebSocket(process.env.WEBGUI_STT_URL || DEFAULT_STT_URL);
-		upstream.binaryType = "arraybuffer";
-		ws.data.upstream = upstream;
-		let opened = false;
-		upstream.addEventListener("open", () => {
-			opened = true;
-			const queued = ws.data.queued;
-			ws.data.queued = undefined;
-			if (queued) for (const frame of queued) upstream.send(frame);
-		});
-		upstream.addEventListener("message", ev => {
-			const payload = ev.data;
-			if (typeof payload === "string") ws.send(payload);
-			else ws.send(new Uint8Array(payload as ArrayBuffer));
-		});
-		upstream.addEventListener("error", () => {
-			if (!opened) closeBrowser(ws, 1011, "stt unavailable");
-		});
-		upstream.addEventListener("close", ev => {
-			ws.data.upstream = undefined;
-			if (!opened) closeBrowser(ws, 1011, "stt unavailable");
-			else closeBrowser(ws, sendableCode(ev.code), ev.reason);
+		ws.data.socket = ws;
+		void released.then(() => {
+			if (activeCall !== ws.data) return;
+			connectUpstream(ws);
 		});
 	},
 
@@ -92,7 +88,8 @@ export const callWebSocketHandler: WebSocketHandler<CallData> = {
 	},
 
 	close(ws, code, reason) {
-		callOpen = false;
+		if (activeCall === ws.data) activeCall = null;
+		ws.data.socket = undefined;
 		ws.data.queued = undefined;
 		const upstream = ws.data.upstream;
 		ws.data.upstream = undefined;
@@ -101,6 +98,33 @@ export const callWebSocketHandler: WebSocketHandler<CallData> = {
 		}
 	},
 };
+
+function connectUpstream(ws: CallSocket): void {
+	// Origin-less client: tstt accepts loopback clients without an Origin header.
+	const upstream = new WebSocket(process.env.WEBGUI_STT_URL || DEFAULT_STT_URL);
+	upstream.binaryType = "arraybuffer";
+	ws.data.upstream = upstream;
+	let opened = false;
+	upstream.addEventListener("open", () => {
+		opened = true;
+		const queued = ws.data.queued;
+		ws.data.queued = undefined;
+		if (queued) for (const frame of queued) upstream.send(frame);
+	});
+	upstream.addEventListener("message", ev => {
+		const payload = ev.data;
+		if (typeof payload === "string") ws.send(payload);
+		else ws.send(new Uint8Array(payload as ArrayBuffer));
+	});
+	upstream.addEventListener("error", () => {
+		if (!opened) closeBrowser(ws, 1011, "stt unavailable");
+	});
+	upstream.addEventListener("close", ev => {
+		ws.data.upstream = undefined;
+		if (!opened) closeBrowser(ws, 1011, "stt unavailable");
+		else closeBrowser(ws, sendableCode(ev.code), ev.reason);
+	});
+}
 
 type AnySocket = ServerWebSocket<SocketData>;
 

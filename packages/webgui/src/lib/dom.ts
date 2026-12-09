@@ -94,6 +94,8 @@ export interface BrowserWindow {
 		go(delta: number): void;
 	};
 	matchMedia(query: string): { matches: boolean };
+	/** Absent outside browsers with the Selection API. */
+	getSelection?: () => { removeAllRanges(): void } | null;
 	addEventListener(
 		type: string,
 		listener: (e: unknown) => void,

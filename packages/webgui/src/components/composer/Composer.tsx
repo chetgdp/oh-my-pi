@@ -20,6 +20,9 @@ import type { CallSession } from "../../lib/call-session";
 import {
 	CALL_GRACE_MS,
 	CALL_HOLD_TAP_MS,
+	CALL_REOPEN_MS,
+	callDraftReopenClose,
+	callDraftRestore,
 	type CallHold,
 	type CallDraft,
 	type CallDraftStep,
@@ -84,6 +87,11 @@ export interface ComposerCall {
 	session: CallSession | null;
 	/** Starts a call when none is open, else hangs up. */
 	onToggle(): void;
+	/**
+	 * Interrupts the agent like Esc and stops Wren; resolves once the abort is done with
+	 * the texts of queued messages it withdrew (never delivered), for the call to resend.
+	 */
+	interrupt(): Promise<readonly string[]>;
 }
 
 /** Max textarea rows before scrolling */
@@ -138,25 +146,59 @@ export const Composer = memo(function Composer({
 	const callState = useSyncExternalStore(
 		useCallback((l: () => void) => callSession?.subscribe(l) ?? (() => {}), [callSession]),
 		() => callSession?.state ?? null,
+		() => callSession?.state ?? null,
 	);
-	const callDraftRef = useRef<CallDraft>({ paused: false, shown: "", pending: "", hold: "off" });
+	const callDraftRef = useRef<CallDraft>({
+		paused: false,
+		shown: "",
+		pending: "",
+		hold: "off",
+		reopen: false,
+		withdrawn: [],
+	});
 	const applyCallRef = useRef<((step: CallDraftStep) => void) | null>(null);
 	const [hold, setHold] = useState<CallHold>("off");
 	/** Pointer-down time of the press on the pill; null when not pressed. */
 	const pressAtRef = useRef<number | null>(null);
 	const graceRef = useRef<Timer | undefined>(undefined);
+	const reopenRef = useRef<Timer | undefined>(undefined);
+	/** Abort requested by speech in the reopen window; the next send waits for it. */
+	const interruptRef = useRef<{ done: Promise<readonly string[]>; restored: boolean } | null>(null);
 	/** When the pending-send timer started (keys the drain animations); null when not running. */
 	const [graceStartedAt, setGraceStartedAt] = useState<number | null>(null);
 	const stopGrace = useCallback((): void => {
 		clearTimeout(graceRef.current);
 		setGraceStartedAt(null);
 	}, []);
-	const liveRef = useRef({ text, busy, mode: compacting ? ("followUp" as const) : busyMode, onSend });
-	liveRef.current = { text, busy, mode: compacting ? "followUp" : busyMode, onSend };
+	const liveRef = useRef({
+		text,
+		busy,
+		mode: compacting ? ("followUp" as const) : busyMode,
+		onSend,
+		interrupt: call?.interrupt,
+	});
+	liveRef.current = { text, busy, mode: compacting ? "followUp" : busyMode, onSend, interrupt: call?.interrupt };
 	useEffect(() => {
 		if (!callSession) return;
 		callDraftRef.current = startCallDraft(liveRef.current.text);
 		setHold("off");
+		// Sends each message on its own, in order. Right after an abort the agent is idle, so the
+		// first goes as a prompt; the rest queue behind it. Refused messages return to the box.
+		const deliver = (messages: readonly string[], afterAbort: boolean): void => {
+			const refused: string[] = [];
+			messages.forEach((words, i) => {
+				const l = liveRef.current;
+				const mode = afterAbort && i === 0 ? "prompt" : resolveSendMode(l.busy, l.mode);
+				if (l.onSend(words, mode) === false) refused.push(words);
+			});
+			if (refused.length === 0) return;
+			const next = [...refused, liveRef.current.text].filter(t => t.length > 0).join(" ");
+			liveRef.current.text = next;
+			setText(next);
+			callDraftRef.current = callDraftUserEdit(callDraftRef.current);
+			setHold("off");
+			stopGrace();
+		};
 		const apply = (step: CallDraftStep): void => {
 			const live = liveRef.current;
 			callDraftRef.current = step.draft;
@@ -168,21 +210,45 @@ export const Composer = memo(function Composer({
 					CALL_GRACE_MS,
 				);
 			}
-			let write = step.write;
-			if (step.send !== null && live.onSend(step.send, resolveSendMode(live.busy, live.mode)) === false) {
-				// Refused send: keep the words in the box as the user's draft.
-				write = step.send;
-				callDraftRef.current = callDraftUserEdit();
+			if (step.reopen) clearTimeout(reopenRef.current);
+			if (step.reopen === "start") {
+				reopenRef.current = setTimeout(() => apply(callDraftReopenClose(callDraftRef.current)), CALL_REOPEN_MS);
+			}
+			if (step.interrupt && live.interrupt) {
+				const entry = { done: live.interrupt(), restored: false };
+				interruptRef.current = entry;
+				void entry.done.then(texts => {
+					// A send already took this interrupt; it sends the texts itself.
+					if (interruptRef.current !== entry) return;
+					entry.restored = true;
+					apply(callDraftRestore(callDraftRef.current, texts));
+				});
 			}
 			setHold(callDraftRef.current.hold);
-			if (write === null) return;
-			live.text = write;
-			setText(write);
-			// Speech grows at the end; keep the newest words in view once the box hits its max height.
-			requestAnimationFrame(() => {
-				const el = textareaRef.current;
-				if (el) el.scrollTop = el.scrollHeight;
-			});
+			if (step.write !== null) {
+				live.text = step.write;
+				setText(step.write);
+				// Speech grows at the end; keep the newest words in view once the box hits its max height.
+				requestAnimationFrame(() => {
+					const el = textareaRef.current;
+					if (el) el.scrollTop = el.scrollHeight;
+				});
+			}
+			if (step.send.length === 0) return;
+			const interrupting = interruptRef.current;
+			if (!interrupting) {
+				deliver(step.send, false);
+				return;
+			}
+			interruptRef.current = null;
+			const messages = step.send;
+			// Send once the abort has landed; withdrawn texts not yet restored go first.
+			void interrupting.done.then(texts =>
+				deliver(
+					interrupting.restored ? messages : [...texts.map(t => t.trim()).filter(t => t.length > 0), ...messages],
+					true,
+				),
+			);
 		};
 		applyCallRef.current = apply;
 		const unsub = callSession.onTranscript(ev => {
@@ -197,6 +263,18 @@ export const Composer = memo(function Composer({
 			unsub();
 			// Call over: pending speech is sent now, not dropped.
 			apply(callDraftFlush(callDraftRef.current, liveRef.current.text));
+			clearTimeout(reopenRef.current);
+			// Nothing pending carried them: withdrawn messages still go out once the abort lands.
+			const orphan = interruptRef.current;
+			interruptRef.current = null;
+			if (orphan && !orphan.restored) {
+				void orphan.done.then(texts =>
+					deliver(
+						texts.map(t => t.trim()).filter(t => t.length > 0),
+						true,
+					),
+				);
+			}
 		};
 	}, [callSession, stopGrace]);
 	const releaseHold = useCallback((): void => {
@@ -215,6 +293,10 @@ export const Composer = memo(function Composer({
 			return;
 		}
 		const mode = resolveSendMode(busy, compacting ? "followUp" : busyMode);
+		// Messages a call interrupt withdrew go first, each on its own.
+		const manual = callDraftManualSend(callDraftRef.current);
+		callDraftRef.current = manual.draft;
+		for (const words of manual.send) onSend(words, mode);
 		const accepted = onSend(
 			composeMessage(text, pastes),
 			mode,
@@ -222,7 +304,6 @@ export const Composer = memo(function Composer({
 			composeRichText(text, pastes),
 		);
 		if (accepted === false) return;
-		callDraftRef.current = callDraftManualSend();
 		setHold("off");
 		stopGrace();
 		setText("");
@@ -444,7 +525,7 @@ export const Composer = memo(function Composer({
 		const val = e.target.value;
 		setText(val);
 		if (callSession) {
-			callDraftRef.current = callDraftUserEdit();
+			callDraftRef.current = callDraftUserEdit(callDraftRef.current);
 			setHold("off");
 			stopGrace();
 		}

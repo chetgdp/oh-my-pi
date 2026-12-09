@@ -1661,3 +1661,19 @@ TUI focus-agent parity: a subagent's session renders in the main transcript view
 - Wren no longer replays its last line after a reload: the segment cursor is saved per channel in localStorage and reset when `X-Wren-Instance` changes.
 - tstt runs from `~/Library/LaunchAgents/ai.spelabs.tstt.plist` (`--silence-ms 700`).
 - Tests: `test/call-relay.test.ts`, `test/call-audio.test.ts`, `test/call-draft.test.ts`, cursor case in `test/wren.test.ts`.
+
+## 2026-12-09: Rewind stacks and touch bubble menu
+- Consecutive user bubbles (a call's silent barge-ins leave no assistant rows between them) offer rewind only on the last one; it branches on the first message of the run and restores every text as one composer draft, joined by newlines. A lone message behaves as before.
+- Desktop: the rewind glyph hides until the bubble is hovered, then sits in its bottom-right corner (14px icon, 24px target) with a small right reserve; the two-tap confirm stays.
+- Touch: holding a bubble for 450 ms opens a menu with Rewind (where offered) and Copy. The hold cancels after a 10px move or a scroll, and the menu closes on an outside tap or Esc.
+- Tests: `test/rewind-stack.test.tsx`.
+
+## 2026-12-09: Call mode barge-in
+- Speaking within 5 s of an auto-send (`CALL_REOPEN_MS`) interrupts the agent like Esc, then the new speech goes out as its own message. After 5 s, new speech steers.
+- The interrupt waits until the last sent message is recorded or queued (`call-interrupt.ts`, at most `CALL_INTERRUPT_WAIT_MS` = 10 s): an abort drops input that is still in the host's input gate or turn setup. Queued messages the abort returns are resent first, each as its own message.
+- Call interrupts are silent: `abort_and_restore_queue` takes `silent: true` (coding-agent RPC, reusing the plan-mode silent abort), so no ABORTED/Retry row shows between stacked messages. Esc and Stop are unchanged.
+- The "thinking: <level>" line now renders directly above the reply, after the turn's user messages, on every turn; a line from an empty interrupted turn carries forward.
+- A new call replaces an open one (close code 4000) and connects to tstt only after the old session closed; a stale socket from a closed app no longer blocks calls.
+- Removing a queued message with its ✕ puts the text back in the composer instead of leaving it in the transcript as if sent.
+- Long-press menu uses the control center tile look (glass in Clear).
+- Tests: `test/call-interrupt.test.ts`, `test/queued-withdraw.test.tsx`, thinking cases in `test/transcript-model.test.ts`, silent case in coding-agent `test/rpc-queued-message.test.ts`.

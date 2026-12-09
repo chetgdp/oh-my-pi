@@ -2578,10 +2578,17 @@ export function serveRpc(session: AgentSession, transport: RpcTransport, options
 				goalController.stopForHostAbort();
 				abortBuiltinCommands("RPC command aborted by host");
 				planCoordinator.clearPendingReview();
-				await session.abort({
-					reason: USER_INTERRUPT_LABEL,
-					detachTools: restored.steering.length + restored.followUp.length > 0,
-				});
+				// A silent abort (a voice call's barge-in) stamps the aborted reply like the
+				// plan-internal abort so transcripts render no interrupt row for it.
+				if (command.silent) session.markPlanInternalAbortPending();
+				try {
+					await session.abort({
+						reason: USER_INTERRUPT_LABEL,
+						detachTools: restored.steering.length + restored.followUp.length > 0,
+					});
+				} finally {
+					if (command.silent) session.clearPlanInternalAbortPending();
+				}
 				return fitAbortAndRestoreQueueResponse(id, restored, frameEncoder.maxIntactFrameBytes);
 			}
 

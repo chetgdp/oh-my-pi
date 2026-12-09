@@ -70,7 +70,7 @@ export type RpcCommand =
 	| { id?: string; type: "promote_queued_message"; message: string }
 	| { id?: string; type: "abort" }
 	| { id?: string; type: "abort_and_prompt"; message: string; images?: ImageContent[] }
-	| { id?: string; type: "abort_and_restore_queue" }
+	| { id?: string; type: "abort_and_restore_queue"; silent?: boolean }
 	| { id?: string; type: "abort_and_deliver_queue" }
 	| { id?: string; type: "resume" }
 	| { id?: string; type: "new_session"; parentSession?: string; sessionId?: string }

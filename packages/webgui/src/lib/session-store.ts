@@ -66,6 +66,7 @@ import {
 	addPendingUser,
 	clearPendingUser,
 	clearAllPendingUser,
+	removePendingUser,
 	resetTranscriptForResync,
 } from "./transcript-model";
 import {
@@ -226,6 +227,8 @@ export interface SessionStore {
 	echoUser(text: string, images?: readonly string[]): void;
 	clearPendingUser(): void;
 	clearAllPendingUser(): void;
+	/** Drop the pending echo of a queued message the user withdrew; it was never delivered. */
+	withdrawPendingUser(text: string): void;
 	restoreDraft(draft: ComposerDraft): void;
 	clearRestoredDraft(): void;
 	/** Fetch one older history page; concurrent calls share the request. */
@@ -1762,6 +1765,11 @@ export function createSessionStore(client: RpcWebClient, options: SessionStoreOp
 		clearAllPendingUser(): void {
 			if (focus) focus = { ...focus, transcript: clearAllPendingUser(focus.transcript) };
 			else transcript = clearAllPendingUser(transcript);
+			emit();
+		},
+		withdrawPendingUser(text: string): void {
+			if (focus) focus = { ...focus, transcript: removePendingUser(focus.transcript, text) };
+			else transcript = removePendingUser(transcript, text);
 			emit();
 		},
 		restoreDraft(draft: ComposerDraft): void {

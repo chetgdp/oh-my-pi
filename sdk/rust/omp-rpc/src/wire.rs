@@ -5571,6 +5571,12 @@ pub struct AbortAndPromptParams {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AbortAndRestoreQueueParams {
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub silent: Option<bool>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AbortAndDeliverQueueResult {
 	pub aborted: bool,
 }
@@ -6713,9 +6719,12 @@ impl Command for AbortAndPromptCommand {
 	}
 }
 
-/// Withdraw queued user input, then abort the current run; returns the withdrawn input.
+/// Withdraw queued user input, then abort the current run; returns the withdrawn input. `silent` marks the aborted reply as a silent abort (no interrupt row), as a voice call's barge-in does.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
-pub struct AbortAndRestoreQueueCommand {}
+pub struct AbortAndRestoreQueueCommand {
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub silent: Option<bool>,
+}
 
 impl Command for AbortAndRestoreQueueCommand {
 	const NAME: &'static str = "abort_and_restore_queue";

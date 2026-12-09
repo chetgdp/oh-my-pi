@@ -1745,6 +1745,10 @@ export interface AbortAndPromptParams {
 	images?: ImageContent[];
 }
 
+export interface AbortAndRestoreQueueParams {
+	silent?: boolean;
+}
+
 export interface AbortAndDeliverQueueResult {
 	aborted: boolean;
 }
@@ -2137,7 +2141,7 @@ export interface RpcWireCommands {
 	promote_queued_message: { params: PromoteQueuedMessageParams; result: PromoteQueuedMessageResult };
 	abort: { params: undefined; result: undefined };
 	abort_and_prompt: { params: AbortAndPromptParams; result: undefined };
-	abort_and_restore_queue: { params: undefined; result: AbortAndRestoreQueueResult };
+	abort_and_restore_queue: { params: AbortAndRestoreQueueParams; result: AbortAndRestoreQueueResult };
 	abort_and_deliver_queue: { params: undefined; result: AbortAndDeliverQueueResult };
 	resume: { params: undefined; result: undefined };
 	new_session: { params: NewSessionParams; result: CancellationResult };
