@@ -172,24 +172,56 @@ export const Composer = memo(function Composer({
 	}, []);
 	const liveRef = useRef({
 		text,
+		images,
+		pastes,
 		busy,
 		mode: compacting ? ("followUp" as const) : busyMode,
 		onSend,
 		interrupt: call?.interrupt,
 	});
-	liveRef.current = { text, busy, mode: compacting ? "followUp" : busyMode, onSend, interrupt: call?.interrupt };
+	liveRef.current = {
+		text,
+		images,
+		pastes,
+		busy,
+		mode: compacting ? "followUp" : busyMode,
+		onSend,
+		interrupt: call?.interrupt,
+	};
 	useEffect(() => {
 		if (!callSession) return;
 		callDraftRef.current = startCallDraft(liveRef.current.text);
 		setHold("off");
 		// Sends each message on its own, in order. Right after an abort the agent is idle, so the
 		// first goes as a prompt; the rest queue behind it. Refused messages return to the box.
-		const deliver = (messages: readonly string[], afterAbort: boolean): void => {
+		// With `attach`, the last message is the user's new speech and carries the box's images
+		// and pastes; withdrawn texts ahead of it were sent bare the first time too.
+		const deliver = (messages: readonly string[], afterAbort: boolean, attach: boolean): void => {
 			const refused: string[] = [];
+			const last = messages.length - 1;
 			messages.forEach((words, i) => {
 				const l = liveRef.current;
 				const mode = afterAbort && i === 0 ? "prompt" : resolveSendMode(l.busy, l.mode);
-				if (l.onSend(words, mode) === false) refused.push(words);
+				if (!attach || i < last) {
+					if (l.onSend(words, mode) === false) refused.push(words);
+					return;
+				}
+				const { images: imgs, pastes: ps } = l;
+				const accepted = l.onSend(
+					composeMessage(words, ps),
+					mode,
+					imgs.length > 0 ? imgs : undefined,
+					composeRichText(words, ps),
+				);
+				if (accepted === false) {
+					refused.push(words);
+					return;
+				}
+				if (imgs.length === 0 && ps.length === 0) return;
+				l.images = [];
+				l.pastes = [];
+				setImages([]);
+				setPastes([]);
 			});
 			if (refused.length === 0) return;
 			const next = [...refused, liveRef.current.text].filter(t => t.length > 0).join(" ");
@@ -237,7 +269,7 @@ export const Composer = memo(function Composer({
 			if (step.send.length === 0) return;
 			const interrupting = interruptRef.current;
 			if (!interrupting) {
-				deliver(step.send, false);
+				deliver(step.send, false, true);
 				return;
 			}
 			interruptRef.current = null;
@@ -246,6 +278,7 @@ export const Composer = memo(function Composer({
 			void interrupting.done.then(texts =>
 				deliver(
 					interrupting.restored ? messages : [...texts.map(t => t.trim()).filter(t => t.length > 0), ...messages],
+					true,
 					true,
 				),
 			);
@@ -272,6 +305,7 @@ export const Composer = memo(function Composer({
 					deliver(
 						texts.map(t => t.trim()).filter(t => t.length > 0),
 						true,
+						false,
 					),
 				);
 			}
