@@ -88,6 +88,7 @@ const line: LiveLine = {
 	ctxPercent: 41,
 	ctxLevel: "normal",
 	cost: "$0.47",
+	thinking: null,
 	retryAt: null,
 };
 

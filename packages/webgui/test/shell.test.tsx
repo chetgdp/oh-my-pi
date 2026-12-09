@@ -45,6 +45,7 @@ const busyLine: LiveLine = {
 	ctxPercent: 41,
 	ctxLevel: "normal",
 	cost: "$0.47",
+	thinking: "auto · high",
 	retryAt: null,
 };
 
@@ -65,6 +66,7 @@ describe("TopBar", () => {
 		expect(html).toContain("2m14s");
 		expect(html).toContain("41%");
 		expect(html).toContain("$0.47");
+		expect(html).toContain("auto · high");
 		expect(html).toContain('data-running="true"');
 		expect(html).toContain('aria-label="Open control center"');
 		expect(html).toContain("tb-grabber");
@@ -111,6 +113,7 @@ describe("TopBar", () => {
 					ctxPercent: null,
 					ctxLevel: "normal",
 					cost: null,
+					thinking: null,
 					retryAt: 1_004_000,
 				}}
 				now={1_000_100}

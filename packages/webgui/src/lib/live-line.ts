@@ -18,6 +18,8 @@ export interface LiveLine {
 	ctxPercent: number | null;
 	ctxLevel: ContextUsageLevel;
 	cost: string | null;
+	/** Effort the main session runs at; `auto · high` while auto mode picks it. Null for subagents and offline. */
+	thinking: string | null;
 	/** Epoch ms of the next reconnect attempt while offline; null otherwise. The alert strip says "offline". */
 	retryAt: number | null;
 }
@@ -62,6 +64,12 @@ export function isOffline(snapshot: Pick<SessionSnapshot, "connection" | "sessio
 	return snapshot.connection === "incompatible" || snapshot.sessionState !== null;
 }
 
+function thinkingText(state: SessionSnapshot["sessionState"]): string | null {
+	const level = state?.thinkingLevel;
+	if (!level) return null;
+	return state.configuredThinkingLevel === "auto" ? `auto · ${level}` : level;
+}
+
 export function liveLine(input: LiveLineInput): LiveLine {
 	const { snapshot, focus, retry } = input;
 	const mainCtx = snapshot.sessionState?.contextUsage?.percent ?? null;
@@ -72,6 +80,7 @@ export function liveLine(input: LiveLineInput): LiveLine {
 		ctxLevel: ctxPercent === null ? "normal" : contextLevel(ctxPercent),
 		cost: costUsd === null ? null : fmtCost(costUsd),
 		retryAt: null,
+		thinking: focus ? null : thinkingText(snapshot.sessionState),
 	} satisfies Partial<LiveLine>;
 
 	const needsYou = snapshot.dialogs.length > 0 ? "question" : snapshot.planReview ? "plan" : null;
@@ -92,6 +101,7 @@ export function liveLine(input: LiveLineInput): LiveLine {
 			ctxPercent: null,
 			ctxLevel: "normal",
 			cost: null,
+			thinking: null,
 			retryAt: retry?.nextRetryAt ?? null,
 		};
 	}

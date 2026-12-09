@@ -40,7 +40,21 @@ describe("liveLine", () => {
 			ctxLevel: "warning",
 			cost: "$0.470",
 			retryAt: null,
+			thinking: null,
 		});
+	});
+
+	it("thinking shows the effective level, marks auto, and hides for subagents", () => {
+		const state = (s: object) =>
+			({ contextUsage: { percent: 41, tokens: 0, contextWindow: 1 }, ...s }) as unknown as RpcServerSessionState;
+		expect(
+			liveLine(input({ sessionState: state({ thinkingLevel: "high", configuredThinkingLevel: "auto" }) })).thinking,
+		).toBe("auto · high");
+		expect(
+			liveLine(input({ sessionState: state({ thinkingLevel: "low", configuredThinkingLevel: "low" }) })).thinking,
+		).toBe("low");
+		const focus = { parentTitle: "W", tool: null, since: 1, ctxPercent: 1, cost: 0 };
+		expect(liveLine(input({ sessionState: state({ thinkingLevel: "high" }) }, { focus })).thinking).toBeNull();
 	});
 
 	it("busy names the newest running tool", () => {
@@ -135,6 +149,7 @@ describe("liveLine", () => {
 			ctxPercent: null,
 			ctxLevel: "normal",
 			cost: null,
+			thinking: null,
 			retryAt: 999,
 		});
 	});

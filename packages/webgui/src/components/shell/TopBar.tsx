@@ -127,6 +127,12 @@ function LiveText({ line, now }: { line: LiveLine; now?: number }): ReactNode {
 					<span>{line.cost}</span>
 				</>
 			)}
+			{line.thinking !== null && (
+				<>
+					<span className="tb-live-sep">·</span>
+					<span className="tb-live-thinking">{line.thinking}</span>
+				</>
+			)}
 		</span>
 	);
 }
