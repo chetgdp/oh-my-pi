@@ -132,6 +132,8 @@ export interface WakeSources {
 	readonly agents: readonly string[];
 	/** Job results, launch completions or peer messages already queued for a wake turn. */
 	readonly queued: boolean;
+	/** Work outside the session under a hold (see `AgentSession.holdExternalWake`), e.g. an awaited peer reply. */
+	readonly external: boolean;
 }
 
 /** Listener function for agent session events. */

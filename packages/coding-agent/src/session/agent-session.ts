@@ -1437,6 +1437,8 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		| undefined;
 	/** Active {@link holdIrcWakes} holds. */
 	#ircWakeHolds = 0;
+	/** Active {@link holdExternalWake} holds. */
+	#externalWakeHolds = 0;
 	/** IRC wakes waiting out a context replacement (see {@link #startIrcWake}). */
 	#ircWakesAwaitingCompaction = 0;
 	/** Signal of the task that closes the open idle delivery window (see {@link #openIdleDeliveryWindow}). */
@@ -4231,7 +4233,9 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	 *   (waiting on them would deadlock); their message wakes this run, so they do
 	 *   not count in plan mode or while a driver holds this session's IRC wakes;
 	 * - results or peer messages already queued for a wake turn (wakes parked for a
-	 *   later run of their own do not count).
+	 *   later run of their own do not count);
+	 * - work outside the session under a {@link holdExternalWake} hold, such as an
+	 *   awaited peer reply.
 	 *
 	 * Undefined when nothing can: a client deferring agent-initiated turns, or a user
 	 * interrupt that stopped the run (until a later turn ends on its own), folds every
@@ -4276,8 +4280,9 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			this.yieldQueue.hasDeliverable(LAUNCH_COMPLETION_MESSAGE_TYPE) ||
 			this.#irc.hasWakeable() ||
 			this.#ircWakesAwaitingCompaction > 0;
-		if (jobs.size === 0 && agents.length === 0 && !queued) return undefined;
-		return { jobs: [...jobs], agents, queued };
+		const external = this.#externalWakeHolds > 0;
+		if (jobs.size === 0 && agents.length === 0 && !queued && !external) return undefined;
+		return { jobs: [...jobs], agents, queued, external };
 	}
 
 	/**
@@ -4310,7 +4315,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		if (this.#evalToolSession && hasLiveOwnedService(this.#evalToolSession)) return true;
 		const sources = this.#wakeSources();
 		if (!sources) return false;
-		if (sources.queued || sources.agents.length > 0) return true;
+		if (sources.queued || sources.external || sources.agents.length > 0) return true;
 		const manager = this.#asyncJobManager;
 		const registry = this.#agentRegistry;
 		const agentId = this.#agentId;
@@ -15466,6 +15471,24 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		while (this.#unsettledTurnObservations.size > 0) {
 			await Promise.all(this.#unsettledTurnObservations);
 		}
+	}
+
+	/**
+	 * Holds the run open for work outside the session that will wake it (a peer
+	 * reply): the run pauses on the hold instead of ending, so the session is not
+	 * settled. Returns the release; releasing the last hold re-checks the run,
+	 * which then ends if nothing else can wake it.
+	 */
+	holdExternalWake(): () => void {
+		this.#externalWakeHolds++;
+		this.#notifyWakeState();
+		let released = false;
+		return () => {
+			if (released) return;
+			released = true;
+			this.#externalWakeHolds--;
+			this.#notifyWakeState();
+		};
 	}
 
 	/**

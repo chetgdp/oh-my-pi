@@ -1,7 +1,9 @@
 import { describe, expect, it } from "bun:test";
 import type { BindResult } from "@oh-my-pi/pi-coding-agent/hostlink/address";
+import type { Clock } from "@oh-my-pi/pi-coding-agent/hostlink/clock";
 import { BUILTIN_HOSTLINK_SLASH_COMMANDS } from "@oh-my-pi/pi-coding-agent/hostlink/command";
 import type { ConfigResult } from "@oh-my-pi/pi-coding-agent/hostlink/config";
+import { PEER_REPLY_TIMEOUT_MS } from "@oh-my-pi/pi-coding-agent/hostlink/constants";
 import type { HostlinkInjectionSession } from "@oh-my-pi/pi-coding-agent/hostlink/injection";
 import {
 	type HostlinkLinkDeps,
@@ -15,6 +17,7 @@ import type { SendOptions, SendStatus } from "@oh-my-pi/pi-coding-agent/hostlink
 import { createPeerSendTool } from "@oh-my-pi/pi-coding-agent/hostlink/tool";
 import type { TokenFileResult } from "@oh-my-pi/pi-coding-agent/hostlink/token";
 import type { ParsedSlashCommand, SlashCommandRuntime } from "@oh-my-pi/pi-coding-agent/slash-commands/types";
+import { ManualClock } from "./hostlink-helpers";
 
 const TAILNET = "100.92.152.101";
 const PEER = "100.117.155.57";
@@ -51,16 +54,37 @@ function fakeSession(overrides: Partial<HostlinkInjectionSession> = {}): Hostlin
 	};
 }
 
+/** Fake session that counts open run holds and admits injected text. */
+function holdingSession(holds: { count: number }): HostlinkInjectionSession {
+	return fakeSession({
+		holdExternalWake: () => {
+			holds.count++;
+			let released = false;
+			return () => {
+				if (released) return;
+				released = true;
+				holds.count--;
+			};
+		},
+		sendCustomMessage: async (_message, options) => {
+			options?.onAdmitted?.();
+			return true;
+		},
+	});
+}
+
 interface Overrides {
 	config?: ConfigResult;
 	token?: TokenFileResult;
+	session?: HostlinkInjectionSession;
+	clock?: Clock;
 	bind?: (clock: unknown) => Promise<BindResult>;
 	listen?: (options: ListenerOptions) => StartResult;
 	send?: (options: SendOptions) => Promise<SendStatus>;
 }
 
 function setup(overrides: Overrides = {}) {
-	const session = fakeSession();
+	const session = overrides.session ?? fakeSession();
 	const listens: ListenerOptions[] = [];
 	const sendCalls: SendOptions[] = [];
 	const notices: string[] = [];
@@ -85,6 +109,7 @@ function setup(overrides: Overrides = {}) {
 			}),
 		notice: message => notices.push(message),
 		log: line => logs.push(line),
+		clock: overrides.clock,
 	};
 	return { link: new HostlinkLink(deps), session, listens, sendCalls, notices, logs, listener };
 }
@@ -272,6 +297,43 @@ describe("hostlink link send", () => {
 		expect(sendCalls).toHaveLength(0);
 	});
 
+	it("holds the run for an accepted expect_reply question and releases it at the deadline", async () => {
+		const clock = new ManualClock();
+		const holds = { count: 0 };
+		const { link } = setup({ clock, session: holdingSession(holds) });
+		await link.start();
+		expect(await link.send("status?", undefined, { expectReply: true })).toBe("accepted");
+		expect(holds.count).toBe(1);
+		clock.tick(PEER_REPLY_TIMEOUT_MS - 1);
+		expect(holds.count).toBe(1);
+		clock.tick(1);
+		expect(holds.count).toBe(0);
+	});
+
+	it("does not hold the run when the peer did not take the message", async () => {
+		const clock = new ManualClock();
+		const holds = { count: 0 };
+		const { link } = setup({ clock, session: holdingSession(holds), send: async () => "not_delivered" });
+		await link.start();
+		expect(await link.send("status?", undefined, { expectReply: true })).toBe("not_delivered");
+		expect(holds.count).toBe(0);
+	});
+
+	it("releases the hold when the peer answers or the link closes", async () => {
+		const clock = new ManualClock();
+		const holds = { count: 0 };
+		const { link, listens } = setup({ clock, session: holdingSession(holds) });
+		await link.start();
+		await link.send("first question", undefined, { expectReply: true });
+		expect(holds.count).toBe(1);
+		await listens[0]!.deliver("the answer");
+		expect(holds.count).toBe(0);
+		await link.send("second question", undefined, { expectReply: true });
+		expect(holds.count).toBe(1);
+		link.stop();
+		expect(holds.count).toBe(0);
+	});
+
 	it("rebinds after the listener stopped itself and drops the token while off", async () => {
 		const listeners: Array<HostlinkListener & { stopped: boolean }> = [];
 		const listens: ListenerOptions[] = [];
@@ -443,11 +505,11 @@ describe("peer_send tool", () => {
 		expect(result.content).toEqual([{ type: "text", text: "not_configured" }]);
 	});
 
-	it("returns the sender status and forwards the abort signal", async () => {
-		const seen: Array<AbortSignal | undefined> = [];
+	it("returns the sender status and forwards the abort signal and expect_reply", async () => {
+		const seen: Array<{ signal: AbortSignal | undefined; expectReply: boolean | undefined }> = [];
 		const tool = createPeerSendTool(() => ({
-			send: async (_text, signal) => {
-				seen.push(signal);
+			send: async (_text, signal, options) => {
+				seen.push({ signal, expectReply: options?.expectReply });
 				return "not_delivered";
 			},
 		}));
@@ -456,6 +518,10 @@ describe("peer_send tool", () => {
 		expect(result.content).toEqual([{ type: "text", text: "not_delivered" }]);
 		// T11: the result carries the status only, never a token, nonce, MAC, or peer text.
 		expect(JSON.stringify(result)).toBe('{"content":[{"type":"text","text":"not_delivered"}]}');
-		expect(seen).toEqual([controller.signal]);
+		await tool.execute("call", { text: "status?", expect_reply: true }, undefined, undefined, undefined as never);
+		expect(seen).toEqual([
+			{ signal: controller.signal, expectReply: false },
+			{ signal: undefined, expectReply: true },
+		]);
 	});
 });

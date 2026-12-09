@@ -4,10 +4,15 @@ import * as path from "node:path";
 import { Agent } from "@oh-my-pi/pi-agent-core";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { PEER_REPLY_TIMEOUT_MS } from "@oh-my-pi/pi-coding-agent/hostlink/constants";
 import { computeMsgMac } from "@oh-my-pi/pi-coding-agent/hostlink/crypto";
 import { createInjectionDeliver } from "@oh-my-pi/pi-coding-agent/hostlink/injection";
-import { getHostlinkLink } from "@oh-my-pi/pi-coding-agent/hostlink/link";
-import { type HostlinkListener, startListenerWithEnv } from "@oh-my-pi/pi-coding-agent/hostlink/listener";
+import { getHostlinkLink, HostlinkLink, type HostlinkLinkDeps } from "@oh-my-pi/pi-coding-agent/hostlink/link";
+import {
+	type HostlinkListener,
+	type ListenerOptions,
+	startListenerWithEnv,
+} from "@oh-my-pi/pi-coding-agent/hostlink/listener";
 import { encodeFrame, hexToToken } from "@oh-my-pi/pi-coding-agent/hostlink/protocol";
 import type { HostlinkEnv } from "@oh-my-pi/pi-coding-agent/hostlink/seams";
 import { createPeerSendTool } from "@oh-my-pi/pi-coding-agent/hostlink/tool";
@@ -15,13 +20,14 @@ import { createAgentSession } from "@oh-my-pi/pi-coding-agent/sdk";
 import { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
 import { AuthStorage } from "@oh-my-pi/pi-coding-agent/session/auth-storage";
 import { convertToLlm } from "@oh-my-pi/pi-coding-agent/session/messages";
+import { isSessionSettled } from "@oh-my-pi/pi-coding-agent/session/session-settle";
 import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
 import type { AssistantMessage, Context } from "@oh-my-pi/pi-ai";
 import { createMockModel } from "@oh-my-pi/pi-ai/providers/mock";
 import { AssistantMessageEventStream } from "@oh-my-pi/pi-ai/utils/event-stream";
 import { TempDir } from "@oh-my-pi/pi-utils";
 import { createInMemoryAuthStorage } from "./helpers/agent-session-setup";
-import { connectPeer, type Peer, testEnv, yieldTurn } from "./hostlink-helpers";
+import { connectPeer, ManualClock, type Peer, testEnv, yieldTurn } from "./hostlink-helpers";
 
 const zeroUsage = {
 	input: 0,
@@ -58,6 +64,47 @@ function sessionListener(
 	});
 	if (!result.ok) throw new Error(result.reason);
 	return result.listener;
+}
+
+/** A link on a fake listener with a manual deadline clock and an accepted sender. */
+function replyLink(session: AgentSession): {
+	link: HostlinkLink;
+	clock: ManualClock;
+	deliver: (text: string) => Promise<void>;
+} {
+	const clock = new ManualClock();
+	const listens: ListenerOptions[] = [];
+	const listener: HostlinkListener = {
+		port: 47600,
+		address: HOSTLINK_LOCAL,
+		isInOperation: () => true,
+		stop: () => {},
+	};
+	const deps: HostlinkLinkDeps = {
+		agentDir: "/nonexistent-agent-dir",
+		session,
+		clock,
+		loadConfig: () => ({
+			kind: "ok",
+			config: { enabled: true, port: 47600, peer: { name: "box", address: HOSTLINK_PEER } },
+		}),
+		readToken: () => ({ ok: true, token: HOSTLINK_TOKEN }),
+		bind: async () => ({ ok: true, address: HOSTLINK_LOCAL }),
+		listen: options => {
+			listens.push(options);
+			return { ok: true, listener };
+		},
+		send: async () => "accepted",
+	};
+	return {
+		link: new HostlinkLink(deps),
+		clock,
+		deliver: text => {
+			const deliver = listens[0]?.deliver;
+			if (deliver === undefined) throw new Error("link not started");
+			return deliver(text);
+		},
+	};
 }
 
 /** Sends one valid text frame and returns the peer, which still owes its receipt. */
@@ -323,7 +370,61 @@ describe("hostlink injection into a real session", () => {
 		await prompting;
 		expect(harness.streamCalls()).toBe(1);
 	});
+
+	it("keeps the session unsettled after an expect_reply question until the deadline, then settles empty", async () => {
+		const harness = buildSession();
+		const reply = replyLink(harness.session);
+		expect(await reply.link.start()).toEqual({ ok: true });
+
+		const prompting = harness.session.prompt("ask the peer");
+		await harness.streamStarted;
+		expect(await reply.link.send("what is the status?", undefined, { expectReply: true })).toBe("accepted");
+		harness.release();
+		await harness.session.waitForIdle();
+		await yieldTurn();
+
+		expect(harness.session.isRunActive).toBe(true);
+		expect(harness.session.wakeSources?.external).toBe(true);
+		expect(isSessionSettled(harness.session)).toBe(false);
+
+		// The peer went quiet: the deadline ends the run without injecting text.
+		reply.clock.tick(PEER_REPLY_TIMEOUT_MS);
+		await harness.session.waitForRunEnd();
+		await prompting;
+		expect(harness.session.isRunActive).toBe(false);
+		expect(isSessionSettled(harness.session)).toBe(true);
+		expect(incoming(harness.session)).toHaveLength(0);
+	});
+
+	it("releases the expect_reply wait on the peer answer and settles after its turn", async () => {
+		const harness = buildSession();
+		const reply = replyLink(harness.session);
+		expect(await reply.link.start()).toEqual({ ok: true });
+
+		const prompting = harness.session.prompt("ask the peer");
+		await harness.streamStarted;
+		expect(await reply.link.send("what is the status?", undefined, { expectReply: true })).toBe("accepted");
+		harness.release();
+		await harness.session.waitForIdle();
+		await yieldTurn();
+		expect(harness.session.isRunActive).toBe(true);
+
+		await reply.deliver("all green");
+		await harness.session.waitForRunEnd();
+		await prompting;
+		expect(harness.session.isRunActive).toBe(false);
+		expect(isSessionSettled(harness.session)).toBe(true);
+		expect(incoming(harness.session)).toHaveLength(1);
+		expect(harness.streamCalls()).toBe(2);
+	});
 });
+
+/** Custom messages the peer host injected into the session. */
+function incoming(session: AgentSession) {
+	return session.agent.state.messages.filter(
+		message => message.role === "custom" && message.customType === "hostlink:incoming",
+	);
+}
 
 describe("hostlink sdk gating", () => {
 	it("T19: a subagent session gets no peer_send and no hostlink link", async () => {

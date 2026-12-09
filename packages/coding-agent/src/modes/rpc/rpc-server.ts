@@ -319,8 +319,6 @@ export interface RpcServeDriver {
 	/** Make this connection the driver; called before a driver-setting command runs. */
 	claim(): void;
 	current(): RpcDriverInfo | null;
-	/** Record this connection's shell pane as the attachment holder without driving; returns an error message when refused. */
-	attachShell(): string | undefined;
 }
 
 export interface RpcServeOptions {
@@ -2833,11 +2831,6 @@ export function serveRpc(session: AgentSession, transport: RpcTransport, options
 				}
 				session.sessionManager.appendLabelChange(command.entryId, command.label);
 				return success(id, "set_label");
-			}
-
-			case "attach_shell": {
-				const refusal = options.driver ? options.driver.attachShell() : "attach_shell requires a session host";
-				return refusal ? errorResponse(id, "attach_shell", refusal) : success(id, "attach_shell");
 			}
 
 			case "open_session": {

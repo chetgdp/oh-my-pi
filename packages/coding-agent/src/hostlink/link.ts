@@ -8,7 +8,9 @@
  */
 import * as logger from "@oh-my-pi/pi-utils/logger";
 import { type BindResult, resolveBindAddress } from "./address";
+import { type Clock, type ClockTimer, systemClock } from "./clock";
 import { HOSTLINK_DEFAULT_PORT, type ConfigResult, loadHostlinkConfig } from "./config";
+import { PEER_REPLY_TIMEOUT_MS } from "./constants";
 import { createInjectionDeliver, type HostlinkInjectionSession } from "./injection";
 import { type HostlinkListener, type ListenerOptions, type StartResult, startListener } from "./listener";
 import { type SendStatus, sendMessage } from "./sender";
@@ -27,6 +29,8 @@ export interface HostlinkLinkDeps {
 	bind?: () => Promise<BindResult>;
 	listen?: (options: ListenerOptions) => StartResult;
 	send?: typeof sendMessage;
+	/** Deadline seam for the awaited peer reply; tests advance it instead of sleeping. */
+	clock?: Clock;
 }
 
 // Decision D3: no bind retry, so the user starts tailscale and runs the command.
@@ -55,6 +59,8 @@ export class HostlinkLink {
 	#lastError: string | undefined;
 	/** Aborted by stop: an in-flight send maps it to `refused` or `unknown`. */
 	#abort = new AbortController();
+	/** Accepted `expect_reply` send still awaiting its answer, with the run hold it took. */
+	#replyWait: { timer: ClockTimer; release: () => void } | undefined;
 
 	constructor(deps: HostlinkLinkDeps) {
 		this.#deps = deps;
@@ -125,11 +131,13 @@ export class HostlinkLink {
 		const bind = await (this.#deps.bind ?? (() => resolveBindAddress()))();
 		if (this.#stale(epoch)) return { ok: false, reason: "stopped" };
 		if (!bind.ok) return this.#fail(`bind_address: ${bind.reason}`, NO_TAILNET_ERROR);
-		const deliver = createInjectionDeliver({
-			session: this.#deps.session,
-			peerName: config.peer.name,
-			log: this.#log,
-		});
+		const deliver = this.#deliverPeerText(
+			createInjectionDeliver({
+				session: this.#deps.session,
+				peerName: config.peer.name,
+				log: this.#log,
+			}),
+		);
 		const started = (this.#deps.listen ?? startListener)({
 			token: tokenResult.token,
 			peerAddress: config.peer.address,
@@ -157,6 +165,8 @@ export class HostlinkLink {
 	stop(): void {
 		this.#epoch++;
 		this.#starting = undefined;
+		// The peer can no longer answer, so the run must not wait out the deadline.
+		this.#endReplyWait();
 		const listener = this.#listener;
 		this.#listener = undefined;
 		this.#token = undefined;
@@ -175,7 +185,7 @@ export class HostlinkLink {
 		this.stop();
 	}
 
-	async send(text: string, signal?: AbortSignal): Promise<SendStatus> {
+	async send(text: string, signal?: AbortSignal, options?: { expectReply?: boolean }): Promise<SendStatus> {
 		if (this.#disposed) return "not_configured";
 		// SPEC 7: an aborted tool call is a refused send, never a missing configuration.
 		if (signal?.aborted) return "refused";
@@ -193,7 +203,46 @@ export class HostlinkLink {
 		// `/hostlink off` aborts here too, so a send cannot outlive the link.
 		const linkSignal = this.#abort.signal;
 		const combined = signal === undefined ? linkSignal : AbortSignal.any([signal, linkSignal]);
-		return send({ token, peerAddress, port: this.#port, text, signal: combined });
+		const status = await send({ token, peerAddress, port: this.#port, text, signal: combined });
+		// Only a message the peer session took can draw an answer, and only while
+		// the listener that would receive it is still up.
+		if (status === "accepted" && options?.expectReply === true && this.#listener === listener) this.#awaitReply();
+		return status;
+	}
+
+	/**
+	 * Keep the run unsettled until the peer answers. One deadline covers every
+	 * question asked before it fires: one answer releases the wait.
+	 */
+	#awaitReply(): void {
+		if (this.#replyWait !== undefined) return;
+		const release = this.#deps.session.holdExternalWake?.() ?? (() => {});
+		const timer = (this.#deps.clock ?? systemClock).setTimeout(() => this.#endReplyWait(), PEER_REPLY_TIMEOUT_MS);
+		this.#replyWait = { timer, release };
+	}
+
+	/** Drop the wait and let the run end; the timeout sends no text into the session. */
+	#endReplyWait(): void {
+		const wait = this.#replyWait;
+		if (wait === undefined) return;
+		this.#replyWait = undefined;
+		(this.#deps.clock ?? systemClock).clearTimeout(wait.timer);
+		wait.release();
+	}
+
+	/**
+	 * A peer message answers the awaited question. Release the hold only after the
+	 * followUp is admitted: released earlier, the run could settle before the peer
+	 * turn it starts is admitted.
+	 */
+	#deliverPeerText(base: (text: string) => Promise<void>): (text: string) => Promise<void> {
+		return async text => {
+			try {
+				await base(text);
+			} finally {
+				this.#endReplyWait();
+			}
+		};
 	}
 
 	#stale(epoch: number): boolean {
@@ -213,6 +262,8 @@ export class HostlinkLink {
 		this.#peerName = undefined;
 		this.#peerAddress = undefined;
 		this.#lastError = STOPPED_LISTENER_ERROR;
+		// The peer cannot reach a stopped listener, so no answer is still coming.
+		this.#endReplyWait();
 		listener.stop();
 	}
 

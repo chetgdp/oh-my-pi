@@ -120,8 +120,6 @@ export type RpcForkCommand =
 	| { id?: string; type: "set_thinking_level"; level: ThinkingLevel | "auto" }
 	| { id?: string; type: "export_html"; outputPath?: string; agentId?: string }
 	| { id?: string; type: "shutdown" }
-	// Session host: record this shell pane as the attachment holder without driving
-	| { id?: string; type: "attach_shell" }
 
 	// Agent roster
 	| { id?: string; type: "get_agent_roster" }
@@ -616,7 +614,6 @@ export type RpcForkResponse =
 			data: RpcServerSubagentMessagesResult;
 	  }
 	| { id?: string; type: "response"; command: "shutdown"; success: true }
-	| { id?: string; type: "response"; command: "attach_shell"; success: true }
 	| {
 			id?: string;
 			type: "response";

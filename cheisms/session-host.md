@@ -124,7 +124,7 @@ Web:
 
 Shell (implemented in `packages/shell`, bin `omp-shell`; `omp-shell --setup` binds `?` for fish, bash, and zsh and removes giverny's bindings):
 
-- The shell client keeps the `instanceId` of the attached host for each pane in `run/shell-panes/<paneKey>.json` (0600). The pane key encodes `$TMUX_PANE` as `tmux.<hash of tmux socket>.<n>`, or the tty as `tty.<name>`, so it matches the host identity token. The host refuses a malformed `attachment` with `invalid_attachment` instead of dropping it.
+- The shell client keeps the `instanceId` of the attached host for each pane in `run/shell-panes/<paneKey>.json` (0600). The pane key encodes `$TMUX_PANE` as `tmux.<hash of tmux socket>.<n>`, or the tty as `tty.<name>`, so it matches the host identity token used for `clientId`.
 - `? /a` reads the live hosts from the registry. The user selects one.
 - `? /n [<prompt>]` runs `omp host start --cwd <pane cwd>`, attaches the pane to the new host, and sends `<prompt>` if given.
 - A bare `?` never starts a host. If the pane has no attachment, or its host is gone, `?` prints "no session attached" and does not send the prompt. The user attaches with `? /a` or starts a host with `? /n`.
@@ -132,23 +132,16 @@ Shell (implemented in `packages/shell`, bin `omp-shell`; `omp-shell --setup` bin
 - The picker reads and draws on `/dev/tty`, the user's terminal, so it works when stdin or stdout is a pipe.
 - A `?` with piped stdin reads stdin to EOF before it checks its attachment. Thus in `? a | ? b`, only `? a` can open the picker; `? b` then finds the pane attached to the host that `? a` picked.
 
-### 4. Driver and shell detach
+### 4. Driver
 
 Each host records the surface that acted last: `driver: {surface, clientId}`.
 
 - These commands set the driver: prompt, steer, abort, and session commands.
-- When the driver changes from a shell client to a different client, the host cancels the shell attachment.
-- The shell client is not connected between commands. Thus the next `?` finds the cancellation:
-  1. It prints one line that tells the user that the pane is detached.
-  2. It holds the prompt.
-  3. It opens the `? /a` picker by itself. After the user picks a session, it sends the held prompt there.
+- A driver change does not stop TUI or web clients. A shell pane stays attached: its next `?` reconnects and can drive the session again.
 - `? /a <prompt>` opens the picker, attaches the pane to the selected session, and sends `<prompt>` to it. Without `<prompt>`, it only attaches. The `/a` picker lists live hosts only.
 - `? /r [--all] [<prompt>]` is for past sessions: it lists resumable sessions of the pane cwd (every project with `--all`), newest first, runs `omp host start --resume <sessionFile> --cwd <session cwd>` for the pick (which reuses a live host that already holds it), then attaches as `/a` does. A session held by a TUI cannot be resumed; `/r` says so and leaves the pane unattached.
-- A driver change does not detach TUI or web clients. They show live data only.
 - The host sends a `driver_changed` event. `get_state` includes the driver.
-- Implementation: the auth line carries optional `surface` (`tui`, `web`, `shell`), `clientId`, and `attachment` (the pane key). A client that sends none is `unknown` and is never detached. The webgui relay always stamps `surface: "web"` and a per-browser `clientId`. Driver commands: prompt, steer, follow_up, abort, abort_and_restore_queue, abort_and_prompt, new_session, switch_session, branch, fork, open_session; the driver is set before a busy refusal. A detached attachment is refused once at auth with `{type: "error", code: "attachment_detached", instanceId}`, then cleared.
-- `attach_shell` (no params, not a driver command): a shell connection with an attachment sends it on `? /a` without a prompt. It makes the pane the attachment holder without changing the driver or emitting `driver_changed`. The host keeps one holder: the pane of the last shell driver or the last `attach_shell`. The holder is marked detached when a client whose attachment differs drives (any non-shell surface, an `unknown` client, or another pane) or when another pane sends `attach_shell`. A driver command or `attach_shell` from the holder pane itself is not a detach. Any other surface, or a shell without an attachment, gets an error response.
-- Why the shell detaches: a shell pane prints only its own turns. Mirroring turns driven from the phone or TUI into the pane is awkward, so the pane stops instead.
+- Implementation: the auth line carries optional `surface` (`tui`, `web`, `shell`) and `clientId`. A client that sends none is `unknown`. The webgui relay always stamps `surface: "web"` and a per-browser `clientId`. Driver commands: prompt, steer, follow_up, abort, abort_and_restore_queue, abort_and_prompt, new_session, switch_session, branch, fork, open_session; the driver is set before a busy refusal.
 
 ### 5. Interactive requests
 

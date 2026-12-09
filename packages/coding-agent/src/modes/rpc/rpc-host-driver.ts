@@ -12,8 +12,6 @@ export interface RpcConnectionIdentity {
 	connectionId: string;
 	surface: RpcClientSurface;
 	clientId: string;
-	/** Shell pane key; only meaningful when surface is "shell". */
-	attachment?: string;
 }
 
 export interface RpcDriver {

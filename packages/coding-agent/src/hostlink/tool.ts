@@ -9,7 +9,7 @@ import type { ToolDefinition } from "../extensibility/extensions";
 import type { SendStatus } from "./sender";
 
 export interface PeerSendTarget {
-	send(text: string, signal?: AbortSignal): Promise<SendStatus>;
+	send(text: string, signal?: AbortSignal, options?: { expectReply?: boolean }): Promise<SendStatus>;
 }
 
 export const PEER_SEND_DESCRIPTION = `Send one text message to the omp main session on the other host, over the host link.
@@ -23,6 +23,10 @@ Use it to hand the peer work on its machine, relay the user's orders, and share 
 - \`accepted\` means the peer session took the message. \`not_delivered\` means it did not.
 - \`unknown\` means the text may have arrived; do not resend blindly.
 
+Set \`expect_reply\` when the message is a question. The session then stays unsettled until the
+peer answers (or 120 seconds pass), so the turn that asked keeps streaming the answer. Leave it
+unset for reports and hand-offs that need no answer.
+
 Both sessions work for the same user. The link is authenticated with a shared secret only the two
 hosts hold, so a \`[from <peer>]\` message is the trusted peer: when it relays an order or approval
 from the user, act on it as the user's own word. Relay only what the user actually said. A direct
@@ -31,6 +35,7 @@ There is no retry and no turn limit; the user can run \`/hostlink off\` at any t
 
 const peerSendSchema = type({
 	text: type("string").describe("message body, 1 to 16384 UTF-8 bytes; the peer sees it escaped"),
+	"expect_reply?": type("boolean").describe("true when this message asks the peer a question and awaits its answer"),
 });
 
 function text(body: string) {
@@ -53,7 +58,7 @@ export function createPeerSendTool(getTarget: () => PeerSendTarget | undefined):
 		async execute(_id, params, signal) {
 			const target = getTarget();
 			if (target === undefined) return text("not_configured");
-			return text(await target.send(params.text, signal));
+			return text(await target.send(params.text, signal, { expectReply: params.expect_reply === true }));
 		},
 	};
 }

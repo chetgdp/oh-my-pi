@@ -12,6 +12,12 @@ import { HOSTLINK_INCOMING_CUSTOM_TYPE } from "./constants";
 export interface HostlinkInjectionSession {
 	readonly isDisposed: boolean;
 	readonly isSessionTransitioning: boolean;
+	/**
+	 * Keeps the run open until outside work wakes it; used for a peer reply a
+	 * `peer_send` with `expect_reply` awaits. Optional so test fakes need no
+	 * wake bookkeeping.
+	 */
+	holdExternalWake?(): () => void;
 	getPlanModeState(): { enabled?: boolean } | undefined;
 	sendCustomMessage(
 		message: { customType: string; content: string; display: boolean },

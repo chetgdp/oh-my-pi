@@ -9,7 +9,7 @@ Two `omp` commands exist on this machine:
 | fish function `omp` (`~/.config/fish/functions/omp.fish`) | source, `bun packages/coding-agent/src/cli.ts --allow-home` | the user in a terminal |
 | `~/.bun/bin/omp` | compiled binary from `packages/coding-agent/dist/omp` | `omp-shell` (`? /n`, `? /r`) and the webgui daemon, which spawn `omp` from PATH and never see fish functions |
 
-The compiled binary is what users run, so hosts started by `?` and the webgui test the shipped artifact (compiled-only bugs: #1011, #1027, embedded native addon stamps). The cost is drift: after host or protocol changes, PATH `omp` is stale until it is reinstalled. Symptom: `omp-shell: host <id> runs an omp build without attach_shell`, or any `Unknown command` from a host.
+The compiled binary is what users run, so hosts started by `?` and the webgui test the shipped artifact (compiled-only bugs: #1011, #1027, embedded native addon stamps). The cost is drift: after host or protocol changes, PATH `omp` is stale until it is reinstalled. Symptom: any `Unknown command` from a host.
 
 ## `omp-install`
 

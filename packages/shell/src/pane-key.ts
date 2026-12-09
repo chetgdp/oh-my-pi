@@ -1,9 +1,10 @@
 /**
- * Pane key: the identity of one terminal pane, sent to the host as the auth
- * `attachment` and used as the key of the pane state file.
+ * Pane key: the identity of one terminal pane, used as the key of the pane
+ * state file and in the pane's client id.
  *
  * Must match the host's identity token `^[A-Za-z0-9._:-]{1,128}$`
- * (rpc-host-driver.ts); the host refuses anything else with `invalid_attachment`.
+ * (rpc-host-driver.ts); otherwise the client id it forms falls back to a
+ * per-connection id and host dialogs stop finding the pane.
  */
 
 const PANE_KEY = /^[A-Za-z0-9._:-]{1,128}$/;

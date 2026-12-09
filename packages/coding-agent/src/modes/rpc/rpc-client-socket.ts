@@ -9,7 +9,6 @@ export interface AuthLine {
 	token: string;
 	surface: RpcClientSurface;
 	clientId: string;
-	attachment?: string;
 }
 
 export type OpenResult =

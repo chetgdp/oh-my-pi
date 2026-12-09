@@ -218,6 +218,7 @@ function formatAsyncWaitLabel(sources: WakeSources | undefined): string {
 		describeWaitedIds(sources?.agents ?? [], "agent"),
 	].filter(part => part !== undefined);
 	if (parts.length > 0) return `Waiting for ${parts.join("; ")}`;
+	if (sources?.external) return "Waiting for a peer reply";
 	return sources?.queued ? "Delivering queued results" : "Waiting for background work";
 }
 

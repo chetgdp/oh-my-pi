@@ -60,6 +60,23 @@ export function assistantText(message: unknown): string | null {
 	return text.trim().length > 0 ? text : null;
 }
 
+/** Joined text blocks of a user message; null when it has none. */
+export function userText(message: unknown): string | null {
+	if (typeof message !== "object" || message === null) return null;
+	const m = message as Record<string, unknown>;
+	if (m.role !== "user") return null;
+	if (typeof m.content === "string") return m.content.length > 0 ? m.content : null;
+	if (!Array.isArray(m.content)) return null;
+	const parts: string[] = [];
+	for (const block of m.content) {
+		if (typeof block !== "object" || block === null) continue;
+		const b = block as Record<string, unknown>;
+		if (b.type === "text" && typeof b.text === "string") parts.push(b.text);
+	}
+	const text = parts.join("\n");
+	return text.trim().length > 0 ? text : null;
+}
+
 /** Whether an assistant message calls tools; its text then narrates work rather than answering. */
 export function hasToolCalls(message: unknown): boolean {
 	if (typeof message !== "object" || message === null) return false;
@@ -148,6 +165,8 @@ export class Chrome {
 	#target = "main";
 	/** Calls whose `· tool` line this process printed; a result without one gets a name line first. */
 	readonly #shownCalls = new Set<string>();
+	/** User messages already printed by entry id, so a replay and the live watch do not print one twice. */
+	readonly #shownUsers = new Set<string>();
 
 	constructor(tty: boolean | ChromeOptions = process.stderr.isTTY === true) {
 		const options: ChromeOptions = typeof tty === "boolean" ? { tty } : tty;
@@ -250,6 +269,14 @@ export class Chrome {
 		const head = match ? match[1]! : "[from peer]";
 		this.line(this.#color ? `${MESSAGE_COLOR}${head}${RESET}` : head);
 		this.#messageBody(match ? content.slice(match[0].length) : content);
+	}
+
+	/** A user message replayed from the session or streamed from another client (`[you] text`); `key` dedups one entry. */
+	userMessage(content: string, key?: string): void {
+		if (key !== undefined && !this.#shownUsers.add(key)) return;
+		const head = "[you]";
+		this.line(this.#color ? `${MESSAGE_COLOR}${head}${RESET}` : head);
+		this.#messageBody(content);
 	}
 
 	/** Every line of agent-written text, indented; control bytes stripped so it cannot drive the terminal. */

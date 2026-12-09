@@ -3,7 +3,7 @@
  * user prompt and everything up to the next one; tool calls are `· tool args`
  * lines without results; thinking is skipped; compactions are one marker line.
  */
-import { assistantText, toolLine } from "./output";
+import { assistantText, toolLine, userText } from "./output";
 
 export const COMPACTION_MARKER = "_[earlier context compacted]_";
 
@@ -26,16 +26,6 @@ function activePath(entries: readonly unknown[], leafId: string | null): Entry[]
 		id = typeof entry.parentId === "string" ? entry.parentId : null;
 	}
 	return path.reverse();
-}
-
-function userText(message: Entry): string | null {
-	const content = message.content;
-	if (typeof content === "string") return content;
-	if (!Array.isArray(content)) return null;
-	const parts = content
-		.filter(b => typeof b === "object" && b !== null && (b as Entry).type === "text")
-		.map(b => String((b as Entry).text ?? ""));
-	return parts.length > 0 ? parts.join("\n") : null;
 }
 
 /** Markdown blocks of one entry, or null when it has nothing to show; `user` marks a turn start. */

@@ -88,26 +88,18 @@ Clients MUST keep reading stdout, including after closing stdin. Normal EOF and 
 Registry socket clients (a TUI's served session, or an `omp host` session host) first send one auth line, at most 4096 bytes:
 
 ```json
-{ "type": "auth", "token": "…", "surface": "shell", "clientId": "pane-1", "attachment": "pane-1", "commandsHash": "…" }
+{ "type": "auth", "token": "…", "surface": "shell", "clientId": "pane-1", "commandsHash": "…" }
 ```
 
 `token` is required. The other fields are optional; unknown fields are ignored.
 
 - `surface` is `tui`, `web`, or `shell`. An absent or other value is `unknown`, which the host never treats as a shell.
-- `clientId` names the client across reconnects. `attachment` is a shell pane key. Both use `[A-Za-z0-9._:-]`, 1–128 characters. An invalid `clientId` is replaced by a per-connection id; an invalid `attachment` is dropped.
+- `clientId` names the client across reconnects. It uses `[A-Za-z0-9._:-]`, 1–128 characters; an invalid value is replaced by a per-connection id.
 - The webgui relay always sends `surface: "web"` and a per-browser `clientId` (the page's `?cid=`, else one generated per connection). A browser cannot declare another surface.
 
 A bad token gets `{ "type": "error", "error": "unauthorized" }` and the socket closes.
 
 A session host records the driver: the client that last sent `prompt`, `steer`, `follow_up`, `abort`, `abort_and_restore_queue`, `abort_and_prompt`, `new_session`, `switch_session`, `branch`, `fork`, or `open_session`. The driver is set when the command arrives, even if the host then refuses it as busy. Answering a dialog does not change the driver. Each change goes to every client as `{ "type": "driver_changed", "driver": { "surface", "clientId" } }`, and `get_state` reports `driver` (`null` before any client drove; absent outside session hosts).
-
-When the driver moves from a shell connection to a client with a different `attachment`, the host marks that attachment detached, in memory only. The next `shell` connection that presents it is refused at auth time, before `ready`, and the mark is cleared:
-
-```json
-{ "type": "error", "error": "…", "code": "attachment_detached", "instanceId": "…" }
-```
-
-The socket then closes. The following connection with that attachment is accepted.
 
 A session host sends dialogs (`extension_ui_request` methods that await an answer: `select`, `confirm`, `input`, `editor`, `ask`, including tool approvals) and the `plan_review` frame only to connections whose `clientId` matches the driver. Before any driver exists, every client receives them and the first answer wins; the other recipients get a `cancel`. Only a connection a dialog was delivered to may answer it; other answers are ignored, and `approve_plan` from outside the driver fails with code `not_driver` (`get_plan_state` reports `review: null` there). If the driver is not connected, dialogs wait and are sent when a connection with the driver's `clientId` connects. When the driver moves, the previous recipients get a `cancel` (or `plan_review` with `review: null`) and the new driver gets the original request with the same `id`; the dialog's timeout keeps running. The host never answers a dialog itself. Other UI frames (`notify`, `setStatus`, `setWidget`, `setTitle`, `set_editor_text`), `extension_error`, `notice`, and `plan_state` go to every client.
 

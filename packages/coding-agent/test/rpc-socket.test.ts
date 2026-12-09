@@ -495,11 +495,10 @@ describe("RPC socket server", () => {
 			return identities[0]!;
 		}
 
-		test("declared surface, clientId and attachment reach openConnection", async () => {
-			const identity = await openWithAuth({ surface: "shell", clientId: "pane:1", attachment: "tmux.3" });
+		test("declared surface and clientId reach openConnection", async () => {
+			const identity = await openWithAuth({ surface: "shell", clientId: "pane:1" });
 			expect(identity.surface).toBe("shell");
 			expect(identity.clientId).toBe("pane:1");
-			expect(identity.attachment).toBe("tmux.3");
 			expect(identity.connectionId.length).toBeGreaterThan(0);
 		}, 10_000);
 
@@ -507,7 +506,6 @@ describe("RPC socket server", () => {
 			const identity = await openWithAuth({});
 			expect(identity.surface).toBe("unknown");
 			expect(identity.clientId).toBe(`conn-${identity.connectionId}`);
-			expect(identity.attachment).toBeUndefined();
 		}, 10_000);
 
 		test("invalid surface and clientId fall back; unknown fields are ignored", async () => {
@@ -528,8 +526,8 @@ describe("RPC socket server", () => {
 				serve: serveRpc,
 				openConnection: () => ({
 					refused: true,
-					code: "attachment_detached",
-					error: "detached",
+					code: "session_moved",
+					error: "moved",
 					instanceId: "inst",
 				}),
 			});
@@ -546,8 +544,8 @@ describe("RPC socket server", () => {
 				const frame = JSON.parse((await closed.promise).trim()) as Record<string, unknown>;
 				expect(frame).toEqual({
 					type: "error",
-					error: "detached",
-					code: "attachment_detached",
+					error: "moved",
+					code: "session_moved",
 					instanceId: "inst",
 				});
 			} finally {

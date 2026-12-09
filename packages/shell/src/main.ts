@@ -254,7 +254,7 @@ export async function run(deps: MainDeps): Promise<number> {
 	const steps = command.steps;
 	if (steps !== undefined && (command.prompt !== null || command.kind === "prompt")) {
 		const prompt = command.prompt;
-		return await withHost(deps, paneKey, host, async (socket, connected) => {
+		return await withHost(deps, paneKey, host, prompt, async (socket, connected) => {
 			const turnDeps = {
 				...deps,
 				saveBookmark: (leafId: string | null) =>
@@ -308,19 +308,6 @@ export async function run(deps: MainDeps): Promise<number> {
 		);
 	}
 	if (command.prompt === null) {
-		// TUIs have no shell attachments to register: like the web GUI, the pane just drives the socket.
-		const registered = hostKind(host) === "tui" ? null : await registerAttachment(host, paneKey, deps);
-		if (registered !== null) {
-			// An unregistered pane would never detach; leave it unattached instead.
-			clearPaneState(paneKey, deps.paneDir);
-			const outdated = registered.includes("Unknown command");
-			deps.printNotice(
-				outdated
-					? `omp-shell: host ${host.instanceId} runs an omp build without attach_shell; restart it with a current omp`
-					: `omp-shell: ${registered}`,
-			);
-			return EXIT_FAIL;
-		}
 		deps.printNotice(`attached to ${describe(host)}`);
 		if (command.last) return await withHost(deps, paneKey, host, socket => printLastText(socket, deps));
 		if (steps !== undefined) {
@@ -336,7 +323,11 @@ export async function run(deps: MainDeps): Promise<number> {
 		if (command.kind !== "attach") return EXIT_OK;
 		// A running turn is shown live; an idle session leaves the pane attached and the prompt free.
 		return await withHost(deps, paneKey, host, async (socket, connected) => {
-			if ((await replayPeerMessages(socket, deps)) === "failed") {
+			const pending = readPaneState(paneKey, deps.paneDir);
+			const hasBookmark = pending?.instanceId === connected.instanceId && pending.bookmark !== undefined;
+			// A bookmark replay already printed the hostlink traffic after the turn; scanning
+			// from the last user prompt would print the same entries twice.
+			if (!hasBookmark && (await replayPeerMessages(socket, deps)) === "failed") {
 				deps.chrome.line("omp-shell: could not read hostlink messages since the last prompt");
 			}
 			return await watchRunningTurn(socket, {
@@ -346,7 +337,7 @@ export async function run(deps: MainDeps): Promise<number> {
 		});
 	}
 	const request = buildPromptRequest(command.prompt, deps.cwd);
-	return await withHost(deps, paneKey, host, async (socket, connected) => {
+	return await withHost(deps, paneKey, host, command.prompt, async (socket, connected) => {
 		if (mode !== undefined && !(await setApprovalMode(socket, mode, deps))) return EXIT_FAIL;
 		return await runTurn(socket, request, command.followUp ? "followUp" : "steer", {
 			...deps,
@@ -651,7 +642,6 @@ async function runStatus(deps: MainDeps): Promise<number> {
 		token: host.token,
 		surface: "shell",
 		clientId: paneClientId(deps.paneKey),
-		attachment: deps.paneKey,
 	});
 	if (!opened.ok) {
 		deps.printNotice(`omp-shell: ${opened.error}`);
@@ -929,73 +919,34 @@ async function commandOk(socket: HostSocket, frame: Frame, deps: MainDeps): Prom
 }
 
 /**
- * Sends `attach_shell` so a pane attached without a prompt still detaches
- * when another surface drives. Returns an error message, or null on success.
+ * Auth, replay what the pane missed, then run the action on that connection. `prompt`, the
+ * message this command sends, is reprinted after a non-empty replay so it sits above its reply.
  */
-async function registerAttachment(host: RpcHostEntry, paneKey: string, deps: MainDeps): Promise<string | null> {
-	const auth = {
+async function withHost(
+	deps: MainDeps,
+	paneKey: string,
+	host: RpcHostEntry,
+	promptOrAction: string | null | ((socket: HostSocket, host: RpcHostEntry) => Promise<number>),
+	maybeAction?: (socket: HostSocket, host: RpcHostEntry) => Promise<number>,
+): Promise<number> {
+	const prompt = typeof promptOrAction === "function" ? null : promptOrAction;
+	const action = typeof promptOrAction === "function" ? promptOrAction : maybeAction!;
+	const opened = await HostSocket.open(host.endpoint, {
 		type: "auth",
 		token: host.token,
 		surface: "shell",
 		clientId: paneClientId(paneKey),
-		attachment: paneKey,
-	} as const;
-	let opened = await HostSocket.open(host.endpoint, auth);
-	// The host refuses a detached pane once; the user just picked this host, so that refusal is already answered.
-	if (!opened.ok && opened.code === "attachment_detached") opened = await HostSocket.open(host.endpoint, auth);
-	if (!opened.ok) return opened.error;
+	});
+	if (!opened.ok) {
+		deps.printNotice(`omp-shell: ${opened.error}`);
+		return EXIT_FAIL;
+	}
 	try {
-		opened.socket.send({ id: "attach", type: "attach_shell" });
-		for (let i = 0; i < 10_000; i++) {
-			const frame = await opened.socket.next();
-			if (frame === null) return "host closed the connection";
-			if (frame.type === "response" && frame.id === "attach") {
-				if (frame.success !== true) return String(frame.error ?? "attach_shell failed");
-				await replayBookmark(deps, paneKey, host);
-				return null;
-			}
-		}
-		return "no attach_shell response";
+		await replayBookmark(deps, paneKey, host, prompt);
+		return await action(opened.socket, host);
 	} finally {
 		opened.socket.close();
 	}
-}
-
-/** Auth, with one detach recovery: notice, picker, re-attach, then the held action. */
-async function withHost(
-	deps: MainDeps,
-	paneKey: string,
-	first: RpcHostEntry,
-	action: (socket: HostSocket, host: RpcHostEntry) => Promise<number>,
-): Promise<number> {
-	let host = first;
-	for (let attempt = 0; attempt < 2; attempt++) {
-		const opened = await HostSocket.open(host.endpoint, {
-			type: "auth",
-			token: host.token,
-			surface: "shell",
-			clientId: paneClientId(paneKey),
-			attachment: paneKey,
-		});
-		if (opened.ok) {
-			try {
-				await replayBookmark(deps, paneKey, host);
-				return await action(opened.socket, host);
-			} finally {
-				opened.socket.close();
-			}
-		}
-		if (opened.code !== "attachment_detached" || attempt > 0) {
-			deps.printNotice(`omp-shell: ${opened.error}`);
-			return EXIT_FAIL;
-		}
-		deps.printNotice(`pane detached from ${opened.instanceId ?? host.instanceId}`);
-		clearPaneState(paneKey, deps.paneDir);
-		const picked = await pickAndAttach(deps, paneKey);
-		if (!picked) return EXIT_FAIL;
-		host = picked;
-	}
-	throw new Error("unreachable: detach recovery is bounded to one retry");
 }
 
 /** Client id of the replay connection: like the pane's, but never equal to it. */
@@ -1012,12 +963,16 @@ function replayClientId(paneKey: string): string {
  * The fetch runs on a dedicated connection that ends here: the replay negotiates RPC
  * protocol v2, and the pane's own connection stays v1 so later event frames decode and
  * the live frames it buffers meanwhile still reach the turn. It authenticates with the
- * pane's token but no `attachment` and its own `clientId`: `get_entries` and
- * `negotiate_protocol` never claim the driver (rpc-host-driver.ts RPC_DRIVER_COMMANDS),
- * so the pane's attachment and its one-shot detach refusal stay with its main
- * connection, and host dialogs keep going to that connection only.
+ * pane's own token and its own `clientId`: `get_entries` and `negotiate_protocol` never
+ * claim the driver (rpc-host-driver.ts RPC_DRIVER_COMMANDS), so host dialogs keep
+ * going to the pane's main connection only.
  */
-async function replayBookmark(deps: MainDeps, paneKey: string, host: RpcHostEntry): Promise<void> {
+async function replayBookmark(
+	deps: MainDeps,
+	paneKey: string,
+	host: RpcHostEntry,
+	prompt: string | null,
+): Promise<void> {
 	const state = readPaneState(paneKey, deps.paneDir);
 	if (state?.instanceId !== host.instanceId || state.bookmark === undefined) return;
 	const opened = await HostSocket.open(host.endpoint, {
@@ -1034,9 +989,12 @@ async function replayBookmark(deps: MainDeps, paneKey: string, host: RpcHostEntr
 			opened.socket.close();
 		}
 	} else {
-		replayed = { outcome: "failed", lastId: null };
+		replayed = { outcome: "failed", lastId: null, users: [] };
 	}
-	const { outcome, lastId } = replayed;
+	const { outcome, lastId, users } = replayed;
+	if (outcome === "replayed" && lastId !== null && prompt !== null && !users.includes(prompt)) {
+		deps.chrome.userMessage(prompt);
+	}
 	if (outcome === "replayed") {
 		if (lastId !== null) setPaneBookmark(paneKey, host.instanceId, lastId, deps.paneDir);
 	} else if (outcome === "unknown_since") {

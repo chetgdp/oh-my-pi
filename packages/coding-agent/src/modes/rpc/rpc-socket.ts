@@ -380,14 +380,6 @@ function handleSocketAuth(
 			surface,
 			clientId: isRpcIdentityToken(fields.clientId) ? fields.clientId : `conn-${connectionId}`,
 		};
-		if (fields.attachment !== undefined) {
-			// A silently dropped pane key would make the pane undetachable.
-			if (!isRpcIdentityToken(fields.attachment)) {
-				writeErrorAndClose(conn, "invalid attachment", { code: "invalid_attachment" });
-				return;
-			}
-			identity.attachment = fields.attachment;
-		}
 		const commandsHash = fields.commandsHash;
 		onSuccess({
 			leftover,

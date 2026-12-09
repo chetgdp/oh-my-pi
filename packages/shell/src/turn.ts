@@ -1,5 +1,5 @@
 import type { Frame, HostSocket } from "@oh-my-pi/pi-coding-agent/modes/rpc/rpc-client-socket";
-import { assistantText, type Chrome, hasToolCalls } from "./output";
+import { assistantText, type Chrome, hasToolCalls, userText } from "./output";
 import type { ProgramStatus } from "./program-status";
 import { requestChunked } from "./rpc-chunked";
 
@@ -287,8 +287,11 @@ export async function runTurn(
 		chrome.stop();
 		const lastText = live.lastText;
 		if (lastText !== null) await deps.writeStdout(lastText.endsWith("\n") ? lastText : `${lastText}\n`);
-		// The turn streamed everything since the replay; a kept bookmark would print it twice.
-		if (result.agentInvoked !== false) deps.saveBookmark(null);
+		// Bookmark the leaf this turn ended on: peer messages that arrive later start new turns
+		// this run never streamed, so the next `?` must replay them and their replies.
+		if (result.agentInvoked !== false) {
+			deps.saveBookmark(await readLeafId(socket, deps.forceExit, frame => live.handle(frame)));
+		}
 		if (result.status === "completed") {
 			report({ state: "done" });
 			return EXIT_OK;
@@ -470,12 +473,21 @@ export async function watchRunningTurn(socket: HostSocket, deps: TurnDeps): Prom
 		const entries = await Promise.race([socket.response(WATCH_ENTRIES_ID), interrupted.promise]);
 		if (entries === "interrupt") return await detach(socket, deps, null, null);
 		if (entries === null) return closed();
+		let opener: { text: string; id?: string } | null = null;
 		if (entries.success !== false) {
 			const list = (entries.data as { entries?: unknown } | undefined)?.entries;
 			// Older hosts ignore `limit` and send the whole session.
-			if (Array.isArray(list)) printRecentToolCalls(list.slice(-WATCH_ENTRY_LIMIT), deps);
+			if (Array.isArray(list)) {
+				const recent = list.slice(-WATCH_ENTRY_LIMIT);
+				opener = lastUserMessage(recent);
+				if (opener !== null) chrome.userMessage(opener.text, opener.id);
+				printRecentToolCalls(recent, deps);
+			}
 		}
 
+		// A wire `message_start` may hold the opener the entry fetch already printed, or a
+		// later user message from another client; each message prints once either way.
+		const replayedUsers = opener === null ? [] : [opener.text];
 		const live = new LiveView(socket, deps, report);
 		report({ state: "working" });
 		chrome.start();
@@ -487,9 +499,14 @@ export async function watchRunningTurn(socket: HostSocket, deps: TurnDeps): Prom
 				report({ state: "error", msg: "host closed the connection" });
 				return EXIT_FAIL;
 			}
-			if (frame.type === "manual_compaction_start") chrome.startCompacting();
-			else if (frame.type === "manual_compaction_end") chrome.stopCompacting();
-			else await live.handle(frame);
+			if (frame.type === "message_start" && frameMessage(frame)?.role === "user") {
+				printLiveUser(frame.message, replayedUsers, deps);
+			} else {
+				replayedUsers.length = 0;
+				if (frame.type === "manual_compaction_start") chrome.startCompacting();
+				else if (frame.type === "manual_compaction_end") chrome.stopCompacting();
+				else await live.handle(frame);
+			}
 			if (frame.type === "agent_end") {
 				chrome.stop();
 				deps.saveBookmark(null);
@@ -501,6 +518,39 @@ export async function watchRunningTurn(socket: HostSocket, deps: TurnDeps): Prom
 		finished = true;
 		interrupt.removeEventListener("abort", onAbort);
 	}
+}
+
+/** The last non-synthetic user message in `entries` with its entry id, as the turn that began elsewhere. */
+function lastUserMessage(entries: readonly unknown[]): { text: string; id?: string } | null {
+	for (let i = entries.length - 1; i >= 0; i--) {
+		const entry = entries[i];
+		const message = entryMessage(entry);
+		if (message?.role !== "user") continue;
+		if (message.synthetic === true) return null;
+		const text = userText(message);
+		if (text === null) return null;
+		const id = typeof entry === "object" && entry !== null ? (entry as Record<string, unknown>).id : undefined;
+		return { text, id: typeof id === "string" && id.length > 0 ? id : undefined };
+	}
+	return null;
+}
+
+/** Prints a user message the live stream exposes, unless the entry fetch before it already did. */
+function printLiveUser(message: unknown, replayed: string[], deps: Pick<TurnDeps, "chrome">): void {
+	const text = userText(message);
+	if (text === null) return;
+	if (typeof message === "object" && message !== null && (message as Record<string, unknown>).synthetic === true)
+		return;
+	const at = replayed.indexOf(text);
+	if (at >= 0) replayed.splice(at, 1);
+	else deps.chrome.userMessage(text);
+}
+
+/** The `message` of a frame or entry-shaped value; null when absent. */
+function frameMessage(frame: unknown): Record<string, unknown> | null {
+	if (typeof frame !== "object" || frame === null) return null;
+	const message = (frame as Record<string, unknown>).message;
+	return typeof message === "object" && message !== null ? (message as Record<string, unknown>) : null;
 }
 
 /** Last tool calls in `entries` with their results, in session order; results match by `toolCallId`. */
@@ -573,6 +623,8 @@ export interface ReplayResult {
 	outcome: ReplayOutcome;
 	/** Id of the last entry fetched, null when none came. */
 	lastId: string | null;
+	/** Texts of the user messages the replay printed. */
+	users: string[];
 }
 
 /**
@@ -590,18 +642,26 @@ export async function replayMissed(
 	deps: Pick<TurnDeps, "chrome" | "writeStdout">,
 ): Promise<ReplayResult> {
 	const reply = await requestChunked(socket, REPLAY_NEGOTIATE_ID, { id: REPLAY_ID, type: "get_entries", since });
-	if (reply.kind !== "response") return { outcome: "failed", lastId: null };
+	if (reply.kind !== "response") return { outcome: "failed", lastId: null, users: [] };
 	const frame = reply.response;
 	if (frame.success === false) {
-		if (frame.code === "unknown_since") return { outcome: "unknown_since", lastId: null };
-		if (String(frame.error ?? "").includes("transport limit")) return { outcome: "too_large", lastId: null };
-		return { outcome: "failed", lastId: null };
+		if (frame.code === "unknown_since") return { outcome: "unknown_since", lastId: null, users: [] };
+		if (String(frame.error ?? "").includes("transport limit"))
+			return { outcome: "too_large", lastId: null, users: [] };
+		return { outcome: "failed", lastId: null, users: [] };
 	}
 	const entries = (frame.data as { entries?: unknown } | undefined)?.entries;
-	if (!Array.isArray(entries) || entries.length === 0) return { outcome: "replayed", lastId: null };
+	if (!Array.isArray(entries) || entries.length === 0) return { outcome: "replayed", lastId: null, users: [] };
 	await printTranscriptEntries(entries, deps);
+	const users: string[] = [];
+	for (const entry of entries) {
+		const message = entryMessage(entry);
+		if (message?.role !== "user" || message.synthetic === true) continue;
+		const text = userText(message);
+		if (text !== null) users.push(text);
+	}
 	const last = entries[entries.length - 1] as { id?: unknown } | null;
-	return { outcome: "replayed", lastId: typeof last?.id === "string" ? last.id : null };
+	return { outcome: "replayed", lastId: typeof last?.id === "string" ? last.id : null, users };
 }
 
 /** Recent entries scanned for the last user prompt; older hostlink traffic is not replayed. */
@@ -674,7 +734,11 @@ async function replayEntry(entry: unknown, deps: Pick<TurnDeps, "chrome" | "writ
 	}
 	const message = entryMessage(entry);
 	if (message === null) return;
-	if (message.role === "assistant") {
+	if (message.role === "user") {
+		if (message.synthetic === true) return;
+		const text = userText(message);
+		if (text !== null) deps.chrome.userMessage(text, entryId(entry));
+	} else if (message.role === "assistant") {
 		const text = assistantText(message);
 		if (text !== null) {
 			if (hasToolCalls(message)) deps.chrome.interimText(text);
@@ -695,6 +759,12 @@ async function replayEntry(entry: unknown, deps: Pick<TurnDeps, "chrome" | "writ
 			callId(message.toolCallId),
 		);
 	}
+}
+
+/** Session entry id, used to print one replayed user message once. */
+function entryId(entry: unknown): string | undefined {
+	const id = typeof entry === "object" && entry !== null ? (entry as Record<string, unknown>).id : undefined;
+	return typeof id === "string" && id.length > 0 ? id : undefined;
 }
 
 export function callId(value: unknown): string | undefined {

@@ -310,7 +310,7 @@ function withSessionId(h: FakeHost, sessionId: string): FakeHost {
 }
 
 describe("attach by session id", () => {
-	test("/a --id drives a TUI session like the web GUI: no attach_shell, prompt over the socket", async () => {
+	test("/a --id drives a TUI session like the web GUI: prompt over the socket", async () => {
 		const t = asTui(await turnHost("tui-aaaa"));
 		await turnHost("host-bbbb");
 		const d = deps(["/a", "--id", "session-tui-aaaa", "hello"]);
@@ -321,7 +321,7 @@ describe("attach by session id", () => {
 		expect(readPaneState(PANE, paneDir)?.instanceId).toBe("tui-aaaa");
 	});
 
-	test("/a --id without a prompt binds a TUI without attach_shell", async () => {
+	test("/a --id without a prompt binds a TUI", async () => {
 		const t = asTui(await host("tui-aaaa", c => c.send(READY)));
 		const d = deps(["/a", "--id", "session-tui"]);
 		expect(await run(d.value)).toBe(0);
@@ -383,9 +383,8 @@ describe("one turn against a fake host", () => {
 			token: "token-host-aaaa",
 			surface: "shell",
 			clientId: `shell-${PANE}`,
-			attachment: PANE,
 		});
-		expect(conn.frames.map(f => f.type)).toEqual(["get_state", "prompt", "extension_ui_response"]);
+		expect(conn.frames.map(f => f.type)).toEqual(["get_state", "prompt", "extension_ui_response", "get_state"]);
 		const prompt = conn.frames[1]!;
 		expect(prompt.message).toBe("what is this\n\npiped");
 		expect(prompt.context).toEqual({ paneCwd: "/pane/cwd" });
@@ -591,7 +590,13 @@ describe("one turn against a fake host", () => {
 		writePaneState(PANE, "host-aaaa", paneDir);
 		const d = deps(["hi"]);
 		expect(await run(d.value)).toBe(0);
-		expect(h.connections.at(-1)!.frames.map(f => f.type)).toEqual(["get_state", "prompt", "get_state", "prompt"]);
+		expect(h.connections.at(-1)!.frames.map(f => f.type)).toEqual([
+			"get_state",
+			"prompt",
+			"get_state",
+			"prompt",
+			"get_state",
+		]);
 		const [idle, steer] = promptsOf(h);
 		expect(idle!.context).toEqual({ paneCwd: "/pane/cwd" });
 		expect(steer).toEqual({ id: steer!.id, type: "prompt", message: "hi", streamingBehavior: "steer" });
@@ -838,6 +843,47 @@ describe("one turn against a fake host", () => {
 		expect(d.stdout).toEqual(["spawned subagents\n", "subagents report: all good\n"]);
 		expect(d.statuses.at(-1)).toEqual({ state: "done" });
 	});
+
+	test("an awaited peer reply keeps the turn attached and streams the peer message and the answer", async () => {
+		await host(
+			"host-aaaa",
+			c => c.send(READY),
+			(c, f) => {
+				if (f.type !== "prompt") return;
+				c.send({ type: "response", id: f.id, command: "prompt", success: true });
+				c.send({ type: "agent_start" });
+				c.send({ type: "message_end", message: assistant("asked the peer") });
+				c.send({ type: "agent_end", messages: [assistant("asked the peer")] });
+				// The question is out; the run waits for the peer instead of settling.
+				c.send({ type: "prompt_result", id: f.id, agentInvoked: true, status: "completed", sessionSettled: false });
+				// Next loop turn, after the prompt response: the pane is attached and waiting.
+				setImmediate(() => {
+					c.send({
+						type: "message_end",
+						message: {
+							role: "custom",
+							customType: "hostlink:incoming",
+							content: "[from box] the build is green",
+						},
+					});
+					c.send({ type: "agent_start" });
+					c.send({ type: "message_end", message: assistant("applied the peer's answer") });
+					c.send({ type: "agent_end", messages: [assistant("applied the peer's answer")] });
+					c.send({ type: "session_settled" });
+				});
+			},
+		);
+		writePaneState(PANE, "host-aaaa", paneDir);
+		const lines: string[] = [];
+		const d = deps(["ask", "the", "peer"], {
+			chrome: new Chrome({ tty: false, write: text => lines.push(text) }),
+		});
+		expect(await run(d.value)).toBe(0);
+		expect(d.stdout).toEqual(["asked the peer\n", "applied the peer's answer\n"]);
+		expect(lines.join("")).toContain("[from box]");
+		expect(lines.join("")).toContain("the build is green");
+		expect(d.statuses.at(-1)).toEqual({ state: "done" });
+	});
 });
 
 describe("prompt into a busy session", () => {
@@ -1031,10 +1077,8 @@ describe("replay after Ctrl-C", () => {
 		const d = deps(["next"], { chrome });
 		expect(await run(d.value)).toBe(0);
 		const frames = paneConn(h).frames;
-		expect(frames.map(f => f.type)).toEqual(["get_state", "prompt"]);
+		expect(frames.map(f => f.type)).toEqual(["get_state", "prompt", "get_state"]);
 		const replay = replayConn(h)!;
-		expect(replay.auth.attachment).toBeUndefined();
-		expect(paneConn(h).auth.attachment).toBe(PANE);
 		expect(replay.frames.map(f => f.type)).toEqual(["negotiate_protocol", "get_entries"]);
 		expect(replay.frames.find(f => f.type === "get_entries")?.since).toBe("leaf-7");
 		expect(d.stdout.join("")).toBe("missed answer\nnew answer\n");
@@ -1042,8 +1086,139 @@ describe("replay after Ctrl-C", () => {
 		// Text before a tool call is narration: stderr, like the live turn shows it.
 		expect(stderr).toContain("checking\n· bash ls\n");
 		expect(stderr).toContain("a.txt");
-		expect(stderr).not.toContain("long job");
+		// The prompt that began the missed turn prints once, labelled for the user.
+		expect(stderr).toContain("[you]\n  long job\n");
+		expect(stderr.split("long job")).toHaveLength(2);
 		expect(readPaneState(PANE, paneDir)?.bookmark).toBeUndefined();
+	});
+
+	test("a finished turn bookmarks its leaf, so the next `?` replays a later peer message and its reply once", async () => {
+		const log: Frame[] = [
+			{ type: "model_change", id: "leaf-0" },
+			{ type: "message", id: "u1", message: { role: "user", content: "hello" } },
+		];
+		const h = await host(
+			"host-aaaa",
+			c => c.send(READY),
+			(c, f) => {
+				if (f.type === "negotiate_protocol") {
+					c.send({
+						type: "response",
+						id: f.id,
+						command: "negotiate_protocol",
+						success: true,
+						data: { protocolVersion: 2 },
+					});
+				} else if (f.type === "get_entries") {
+					// No `since` means the whole log, as the real host does.
+					const at = f.since === undefined ? -1 : log.findIndex(entry => entry.id === f.since);
+					c.send({
+						type: "response",
+						id: f.id,
+						command: "get_entries",
+						success: true,
+						data: { entries: log.slice(at + 1), leafId: log.at(-1)?.id },
+					});
+				} else if (f.type === "prompt") {
+					log.push({ type: "message", id: "a1", message: assistant("first answer") });
+					h.session.leafId = "a1";
+					c.send({ type: "response", id: f.id, command: "prompt", success: true });
+					c.send({ type: "agent_start" });
+					c.send({ type: "message_end", message: assistant("first answer") });
+					c.send({ type: "agent_end", messages: [assistant("first answer")] });
+					c.send({
+						type: "prompt_result",
+						id: f.id,
+						agentInvoked: true,
+						status: "completed",
+						sessionSettled: true,
+					});
+				}
+			},
+			{ leafId: "leaf-0" },
+		);
+		writePaneState(PANE, "host-aaaa", paneDir);
+		const turn = deps(["hello"]);
+		expect(await run(turn.value)).toBe(0);
+		expect(turn.stdout.join("")).toBe("first answer\n");
+		expect(readPaneState(PANE, paneDir)?.bookmark).toBe("a1");
+
+		// The host keeps running: a peer message arrives and starts its own turn.
+		log.push({ type: "custom_message", id: "g1", customType: "hostlink:incoming", content: "[from box] peer ping" });
+		log.push({ type: "message", id: "g2", message: assistant("peer reply") });
+		h.session.leafId = "g2";
+
+		const { chrome, lines } = chromeLines();
+		const attach = deps(["/a"], { chrome });
+		expect(await run(attach.value)).toBe(0);
+		const text = lines.join("");
+		expect(text.split("peer ping")).toHaveLength(2);
+		expect(text).toContain("[from box]");
+		expect(attach.stdout.join("").split("peer reply")).toHaveLength(2);
+		const replays = h.connections
+			.flatMap(c => c.frames)
+			.filter(f => f.type === "get_entries")
+			.map(f => f.since);
+		expect(replays).toEqual(["a1"]);
+		expect(readPaneState(PANE, paneDir)?.bookmark).toBe("g2");
+	});
+
+	test("a replay prints user messages between turns once, in order with replies and peer messages", async () => {
+		const log: Frame[] = [
+			{ type: "model_change", id: "leaf-0" },
+			{ type: "message", id: "u1", message: { role: "user", content: "user A" } },
+			{ type: "message", id: "a1", message: assistant("reply A") },
+			{ type: "custom_message", id: "p1", customType: "hostlink:incoming", content: "[from box] peer ping" },
+			{ type: "message", id: "u2", message: { role: "user", content: "user B" } },
+			{ type: "message", id: "a2", message: assistant("reply B") },
+		];
+		const h = await replayHost("host-aaaa", log);
+		bookmark("host-aaaa", "leaf-0");
+		const events: string[] = [];
+		const chrome = new Chrome({ tty: false, write: text => events.push(`chrome:${text}`) });
+		const d = deps(["/a"], { chrome, writeStdout: async text => void events.push(`stdout:${text}`) });
+		expect(await run(d.value)).toBe(0);
+		expect(replayConn(h)!.frames.find(f => f.type === "get_entries")?.since).toBe("leaf-0");
+		const text = events.join("");
+		expect(text.split("user A")).toHaveLength(2);
+		expect(text.split("user B")).toHaveLength(2);
+		expect(text.split("[from box]")).toHaveLength(2);
+		expect(text.split("[you]")).toHaveLength(3);
+		const order = ["user A", "reply A", "peer ping", "user B", "reply B"].map(part => text.indexOf(part));
+		expect(order.every(index => index >= 0)).toBe(true);
+		expect([...order].sort((a, b) => a - b)).toEqual(order);
+	});
+
+	test("a prompt after a replay is reprinted between the missed reply and its own", async () => {
+		const log: Frame[] = [
+			{ type: "model_change", id: "leaf-0" },
+			{ type: "message", id: "u1", message: { role: "user", content: "user A" } },
+			{ type: "message", id: "a1", message: assistant("reply A") },
+		];
+		await replayHost("host-aaaa", log);
+		bookmark("host-aaaa", "leaf-0");
+		const events: string[] = [];
+		const chrome = new Chrome({ tty: false, write: text => events.push(text) });
+		const d = deps(["user B"], { chrome, writeStdout: async text => void events.push(text) });
+		expect(await run(d.value)).toBe(0);
+		const text = events.join("");
+		for (const part of ["user A", "reply A", "user B", "new answer"]) expect(text.split(part)).toHaveLength(2);
+		expect(text.split("[you]")).toHaveLength(3);
+		const order = ["[you]\n  user A", "reply A", "[you]\n  user B", "new answer"].map(part => text.indexOf(part));
+		expect(order.every(index => index >= 0)).toBe(true);
+		expect([...order].sort((a, b) => a - b)).toEqual(order);
+	});
+
+	test("a prompt with nothing to replay is not reprinted", async () => {
+		await replayHost("host-aaaa", [{ type: "model_change", id: "leaf-0" }]);
+		bookmark("host-aaaa", "leaf-0");
+		const events: string[] = [];
+		const chrome = new Chrome({ tty: false, write: text => events.push(text) });
+		const d = deps(["user B"], { chrome, writeStdout: async text => void events.push(text) });
+		expect(await run(d.value)).toBe(0);
+		const text = events.join("");
+		expect(text).not.toContain("[you]");
+		expect(text.split("new answer")).toHaveLength(2);
 	});
 
 	test("live frames the host sends during the replay still print", async () => {
@@ -1086,7 +1261,7 @@ describe("replay after Ctrl-C", () => {
 		const d = deps(["also", "check"], { chrome });
 		expect(await run(d.value)).toBe(0);
 		// The pane connection stays on v1 and its frames, buffered during the replay, reach the turn.
-		expect(pane!.frames.map(f => f.type)).toEqual(["get_state", "prompt"]);
+		expect(pane!.frames.map(f => f.type)).toEqual(["get_state", "prompt", "get_state"]);
 		expect(replayConn(h)!.frames.map(f => f.type)).toEqual(["negotiate_protocol", "get_entries"]);
 		expect(d.stdout.join("")).toBe("during replay\n");
 		expect(lines.join("")).toContain("· bash make");
@@ -1099,7 +1274,7 @@ describe("replay after Ctrl-C", () => {
 		const d = deps(["next"]);
 		expect(await run(d.value)).toBe(0);
 		expect(d.notices).toEqual(["re-attached to host-bbbb"]);
-		expect(paneConn(h).frames.map(f => f.type)).toEqual(["get_state", "prompt"]);
+		expect(paneConn(h).frames.map(f => f.type)).toEqual(["get_state", "prompt", "get_state"]);
 		expect(replayConn(h)!.frames.find(f => f.type === "get_entries")?.since).toBe("leaf-7");
 		expect(readPaneState(PANE, paneDir)?.bookmark).toBeUndefined();
 	});
@@ -1190,7 +1365,7 @@ describe("replay after Ctrl-C", () => {
 		const d = deps(["next"], { chrome });
 		expect(await run(d.value)).toBe(0);
 		expect(replayConn(h)!.frames.map(f => f.type)).toEqual(["negotiate_protocol", "get_entries"]);
-		expect(paneConn(h).frames.map(f => f.type)).toEqual(["get_state", "prompt"]);
+		expect(paneConn(h).frames.map(f => f.type)).toEqual(["get_state", "prompt", "get_state"]);
 		expect(d.stdout.join("")).toBe("new answer\n");
 		expect(lines.filter(line => line.includes("nothing to replay"))).toHaveLength(1);
 		expect(readPaneState(PANE, paneDir)?.bookmark).toBeUndefined();
@@ -1203,7 +1378,7 @@ describe("replay after Ctrl-C", () => {
 			startHost: async () => ({ instanceId: "host-bbbb" }),
 		});
 		expect(await run(d.value)).toBe(0);
-		expect(b.connections.at(-1)!.frames.map(f => f.type)).toEqual(["get_state", "prompt"]);
+		expect(b.connections.at(-1)!.frames.map(f => f.type)).toEqual(["get_state", "prompt", "get_state"]);
 		expect(readPaneState(PANE, paneDir)).toMatchObject({ instanceId: "host-bbbb" });
 		expect(readPaneState(PANE, paneDir)?.bookmark).toBeUndefined();
 	});
@@ -1267,8 +1442,6 @@ describe("hostlink messages", () => {
 						status: "completed",
 						sessionSettled: true,
 					});
-				} else if (f.type === "attach_shell") {
-					c.send({ type: "response", id: f.id, command: f.type, success: true });
 				}
 			},
 			{ leafId: "leaf-9", entries: gap },
@@ -1385,7 +1558,7 @@ describe("/plan", () => {
 		const d = deps(["/plan", "add", "auth"]);
 		expect(await run(d.value)).toBe(0);
 		const frames = h.connections.at(-1)!.frames;
-		expect(frames.map(f => f.type)).toEqual(["get_plan_state", "set_plan_mode", "get_state", "prompt"]);
+		expect(frames.map(f => f.type)).toEqual(["get_plan_state", "set_plan_mode", "get_state", "prompt", "get_state"]);
 		expect(frames[3]).toMatchObject({ message: "add auth", context: { paneCwd: "/pane/cwd" } });
 		expect(d.notices[0]).toBe("plan mode: on (local://PLAN.md)");
 		expect(d.stdout.join("")).toBe("the plan\n");
@@ -1485,7 +1658,7 @@ describe("approval mode", () => {
 		writePaneState(PANE, "host-aaaa", paneDir);
 		const d = deps(["--write", "fix", "it"], { stdin: "log" });
 		expect(await run(d.value)).toBe(0);
-		expect(types(h)).toEqual(["set_approval_mode", "get_state", "prompt"]);
+		expect(types(h)).toEqual(["set_approval_mode", "get_state", "prompt", "get_state"]);
 		expect(promptsOf(h)[0]).toMatchObject({ message: "fix it\n\nlog" });
 		expect(d.stdout.join("")).toBe("ok\n");
 	});
@@ -1513,7 +1686,7 @@ describe("approval mode", () => {
 		writePaneState(PANE, "host-aaaa", paneDir);
 		const d = deps(["why", "--yolo"]);
 		expect(await run(d.value)).toBe(0);
-		expect(types(h)).toEqual(["get_state", "prompt"]);
+		expect(types(h)).toEqual(["get_state", "prompt", "get_state"]);
 		expect(promptsOf(h)[0]).toMatchObject({ message: "why --yolo" });
 	});
 
@@ -1825,6 +1998,7 @@ describe("command chaining", () => {
 			"prompt:/model opus-5.5",
 			"get_state",
 			"prompt:do x",
+			"get_state",
 		]);
 		expect(d.stdout.join("")).toBe("earlier reply\ndid it\n");
 		expect(d.commandOutput).toEqual([]);
@@ -1863,14 +2037,14 @@ describe("command chaining", () => {
 		const d = deps(["/a", "/m", "opus", "go"]);
 		expect(await run(d.value)).toBe(0);
 		expect(d.picks).toHaveLength(1);
-		expect(shape(h)).toEqual(["get_state", "prompt:/model opus", "get_state", "prompt:go"]);
+		expect(shape(h)).toEqual(["get_state", "prompt:/model opus", "get_state", "prompt:go", "get_state"]);
 	});
 
 	test("single forms keep their behaviour", async () => {
 		const h = await chainHost("host-aaaa");
 		writePaneState(PANE, "host-aaaa", paneDir);
 		const cases: Array<[string[], string[]]> = [
-			[["/m"], ["get_state", "prompt:/model"]],
+			[["/m"], ["get_state", "prompt:/model", "get_state"]],
 			[
 				["/m", "opus"],
 				["get_state", "prompt:/model opus"],
@@ -1879,15 +2053,15 @@ describe("command chaining", () => {
 			[["--write"], ["set_approval_mode"]],
 			[
 				["--write", "text"],
-				["set_approval_mode", "get_state", "prompt:text"],
+				["set_approval_mode", "get_state", "prompt:text", "get_state"],
 			],
 			[
 				["why", "/m"],
-				["get_state", "prompt:why /m"],
+				["get_state", "prompt:why /m", "get_state"],
 			],
 			[
 				["/etc/hosts", "is", "broken"],
-				["get_state", "prompt:/etc/hosts is broken"],
+				["get_state", "prompt:/etc/hosts is broken", "get_state"],
 			],
 		];
 		for (const [argv, frames] of cases) {
@@ -2171,39 +2345,7 @@ describe("attachment", () => {
 		expect(b.connections).toEqual([]);
 	});
 
-	test("attachment_detached: notice, picker, held prompt goes to picked host", async () => {
-		const a = await host("host-aaaa", c =>
-			c.end({ type: "error", error: "detached", code: "attachment_detached", instanceId: "host-aaaa" }),
-		);
-		const b = await turnHost("host-bbbb");
-		writePaneState(PANE, "host-aaaa", paneDir);
-		const d = deps(["held", "prompt"], {
-			pickHost: async rows => rows.find(row => row.instanceId === "host-bbbb") ?? null,
-		});
-		expect(await run(d.value)).toBe(0);
-		expect(d.notices).toContain("pane detached from host-aaaa");
-		expect(d.stdout.join("")).toBe("final answer\n");
-		expect(a.connections.at(-1)!.frames).toEqual([]);
-		expect(String(promptsOf(b)[0]!.message).endsWith("held prompt")).toBe(true);
-		expect(readPaneState(PANE, paneDir)?.instanceId).toBe("host-bbbb");
-	});
-
-	test("/a without prompt attaches and registers the pane with attach_shell", async () => {
-		const b = await host(
-			"host-bbbb",
-			c => c.send(READY),
-			(c, f) => c.send({ type: "response", id: f.id, command: f.type, success: true }),
-		);
-		const d = deps(["/a"]);
-		expect(await run(d.value)).toBe(0);
-		expect(readPaneState(PANE, paneDir)?.instanceId).toBe("host-bbbb");
-		const sent = b.connections.flatMap(c => c.frames);
-		expect(sent.map(f => f.type)).toEqual(["attach_shell", "get_entries", "get_state"]);
-		expect(sent[0]).toEqual({ id: "attach", type: "attach_shell" });
-		expect(b.connections.find(c => c.frames.length > 0)?.auth.attachment).toBe(PANE);
-	});
-
-	test("/a /l registers the pane, then prints the last reply without prompting", async () => {
+	test("/a /l prints the last reply without prompting", async () => {
 		const b = await host(
 			"host-bbbb",
 			c => c.send(READY),
@@ -2212,66 +2354,8 @@ describe("attachment", () => {
 		const d = deps(["/a", "/l"]);
 		expect(await run(d.value)).toBe(0);
 		expect(d.stdout.join("")).toBe("# reply\n");
-		expect(b.connections.flatMap(c => c.frames).map(f => f.type)).toEqual([
-			"attach_shell",
-			"get_last_assistant_text",
-		]);
+		expect(b.connections.flatMap(c => c.frames).map(f => f.type)).toEqual(["get_last_assistant_text"]);
 		expect(readPaneState(PANE, paneDir)?.instanceId).toBe("host-bbbb");
-	});
-
-	test("/a on the host that detached this pane attaches with one pick", async () => {
-		// The host refuses a detached pane's next connection once, then accepts it.
-		let refused = false;
-		const a = await host(
-			"host-aaaa",
-			c => {
-				if (refused) return c.send(READY);
-				refused = true;
-				c.end({ type: "error", error: "detached", code: "attachment_detached", instanceId: "host-aaaa" });
-			},
-			(c, f) => c.send({ type: "response", id: f.id, command: f.type, success: true }),
-		);
-		const d = deps(["/a"]);
-		expect(await run(d.value)).toBe(0);
-		expect(d.picks).toHaveLength(1);
-		expect(d.notices).toContain("attached to host-aaaa");
-		expect(a.connections.flatMap(c => c.frames).map(f => f.type)).toEqual([
-			"attach_shell",
-			"get_entries",
-			"get_state",
-		]);
-		expect(readPaneState(PANE, paneDir)?.instanceId).toBe("host-aaaa");
-	});
-
-	test("/a fails loudly when the host refuses attach_shell", async () => {
-		await host(
-			"host-bbbb",
-			c => c.send(READY),
-			(c, f) => c.send({ type: "response", id: f.id, command: f.type, success: false, error: "not a host" }),
-		);
-		const d = deps(["/a"]);
-		expect(await run(d.value)).toBe(1);
-		expect(d.notices.join("\n")).toContain("not a host");
-		expect(readPaneState(PANE, paneDir)).toBeNull();
-	});
-
-	test("/a on an outdated host names the cause and leaves the pane unattached", async () => {
-		await host(
-			"host-bbbb",
-			c => c.send(READY),
-			(c, f) =>
-				c.send({
-					type: "response",
-					id: f.id,
-					command: f.type,
-					success: false,
-					error: "Unknown command: attach_shell",
-				}),
-		);
-		const d = deps(["/a"]);
-		expect(await run(d.value)).toBe(1);
-		expect(d.notices.join("\n")).toContain("restart it with a current omp");
-		expect(readPaneState(PANE, paneDir)).toBeNull();
 	});
 
 	test("/n starts a host in the pane cwd, attaches, and prompts it", async () => {
@@ -2602,6 +2686,7 @@ describe("bare /a into a running turn", () => {
 		message: { role: "toolResult", toolCallId: id, toolName: "bash", content: [{ type: "text", text }] },
 	});
 	const entries = [
+		{ type: "message", message: { role: "user", content: "run the work" } },
 		toolCall("c1", "bash", "echo one"),
 		toolResult("c1", "out-one"),
 		toolCall("c2", "bash", "echo two"),
@@ -2613,13 +2698,12 @@ describe("bare /a into a running turn", () => {
 		toolCall("c5", "bash", "echo five"),
 	];
 
-	/** Streaming host: answers attach_shell and get_entries; `live` runs once the entries are sent. */
+	/** Streaming host: answers get_entries; `live` runs once the entries are sent. */
 	function busyHost(live: (c: FakeConn) => void, leafId: string | null = null): Promise<FakeHost> {
 		return host(
 			"host-aaaa",
 			c => c.send(READY),
 			(c, f) => {
-				if (f.type === "attach_shell") c.send({ type: "response", id: f.id, command: f.type, success: true });
 				if (f.type !== "get_entries") return;
 				// An older host ignoring `limit` sends everything; the shell slices client-side.
 				c.send({ type: "response", id: f.id, command: "get_entries", success: true, data: { entries } });
@@ -2635,20 +2719,10 @@ describe("bare /a into a running turn", () => {
 	}
 
 	test("idle session: exits after the state read, no entries, no watch", async () => {
-		const h = await host(
-			"host-aaaa",
-			c => c.send(READY),
-			(c, f) => {
-				if (f.type === "attach_shell") c.send({ type: "response", id: f.id, command: f.type, success: true });
-			},
-		);
+		const h = await host("host-aaaa", c => c.send(READY));
 		const d = deps(["/a"]);
 		expect(await run(d.value)).toBe(0);
-		expect(h.connections.flatMap(c => c.frames).map(f => f.type)).toEqual([
-			"attach_shell",
-			"get_entries",
-			"get_state",
-		]);
+		expect(h.connections.flatMap(c => c.frames).map(f => f.type)).toEqual(["get_entries", "get_state"]);
 		expect(d.stdout).toEqual([]);
 		expect(d.statuses).toEqual([]);
 	});
@@ -2665,7 +2739,7 @@ describe("bare /a into a running turn", () => {
 		const d = deps(["/a"], { chrome });
 		expect(await run(d.value)).toBe(0);
 		const frames = h.connections.flatMap(c => c.frames);
-		expect(frames.map(f => f.type)).toEqual(["attach_shell", "get_entries", "get_state", "get_entries"]);
+		expect(frames.map(f => f.type)).toEqual(["get_entries", "get_state", "get_entries"]);
 		expect(frames.findLast(f => f.type === "get_entries")?.limit).toBe(50);
 		expect(frames.some(f => f.type === "prompt")).toBe(false);
 		const text = lines.join("");
@@ -2681,6 +2755,21 @@ describe("bare /a into a running turn", () => {
 		expect(d.statuses.at(-1)).toEqual({ state: "done" });
 	});
 
+	test("a live turn another client started prints its opening user message and later user messages", async () => {
+		await busyHost(c => {
+			c.send({ type: "message_start", message: { role: "user", content: "from the gui" }, messageId: "msg-2" });
+			c.send({ type: "message_end", message: assistant("done") });
+			c.send({ type: "agent_end", messages: [assistant("done")] });
+		});
+		const { chrome, lines } = chromeLines();
+		const d = deps(["/a"], { chrome });
+		expect(await run(d.value)).toBe(0);
+		const text = lines.join("");
+		expect(text).toContain("[you]\n  run the work\n");
+		expect(text.split("from the gui")).toHaveLength(2);
+		expect(text.indexOf("run the work")).toBeLessThan(text.indexOf("from the gui"));
+	});
+
 	test("Ctrl-C while watching bookmarks the leaf and exits 130", async () => {
 		const controller = new AbortController();
 		const h = await busyHost(c => c.send({ type: "agent_start" }), "leaf-9");
@@ -2691,7 +2780,6 @@ describe("bare /a into a running turn", () => {
 		expect(await run(d.value)).toBe(130);
 		// The bookmark get_state was answered before exit, so the host has seen every frame.
 		expect(h.connections.flatMap(c => c.frames).map(f => f.type)).toEqual([
-			"attach_shell",
 			"get_entries",
 			"get_state",
 			"get_entries",
@@ -2964,23 +3052,13 @@ describe("subagents: /sub and /main", () => {
 	});
 
 	test("/a clears the binding even when it keeps the same host", async () => {
-		const h = await host(
-			"host-aaaa",
-			c => c.send(READY),
-			(c, f) => {
-				if (f.type === "attach_shell") c.send({ type: "response", id: f.id, command: f.type, success: true });
-			},
-		);
+		const h = await host("host-aaaa", c => c.send(READY));
 		writePaneState(PANE, "host-aaaa", paneDir);
 		setPaneSubagent(PANE, "host-aaaa", { id: SUB_ID, agent: "task" }, paneDir);
 		const d = deps(["/a"]);
 		expect(await run(d.value)).toBe(0);
 		expect(readPaneState(PANE, paneDir)?.subagent).toBeUndefined();
-		expect(h.connections.flatMap(c => c.frames).map(f => f.type)).toEqual([
-			"attach_shell",
-			"get_entries",
-			"get_state",
-		]);
+		expect(h.connections.flatMap(c => c.frames).map(f => f.type)).toEqual(["get_entries", "get_state"]);
 	});
 
 	test("/f while bound is a usage error and the text is not sent", async () => {
