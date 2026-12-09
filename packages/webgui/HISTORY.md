@@ -1652,3 +1652,12 @@ TUI focus-agent parity: a subagent's session renders in the main transcript view
 - Client keeps one key per server in localStorage `webgui.auth`. A 401 opens a login sheet naming that server; the servers panel has log in / log out per server.
 - Mounted apps' `/api/<name>/*` routes are gated too; maska's client does not send the key, so its API calls get 401.
 - Tests: `test/auth-server.test.ts`, `test/auth-client.test.ts`, `test/login-prompt.test.tsx`; existing server tests log in through `test/auth-fixture.ts`.
+
+## 2026-12-09: Call mode
+- Phone button next to send starts a call: the browser records the mic (AudioWorklet, 16 kHz float32), the daemon pipes it over `/ws/call` to a local `tstt serve` (`WEBGUI_STT_URL`, default `ws://127.0.0.1:8766/ws`, one call at a time, 409 otherwise), and the transcript fills the composer box live. Starting a call turns voice on.
+- Finished speech waits in a 1 s grace window (`CALL_GRACE_MS`), shown as "sending…" with a draining bar on the call bar and send button; more speech joins the same message. Then it sends as a prompt, or a steer while the agent runs.
+- Hold: press the status pill for a momentary hold, tap it to lock; nothing sends while held. Typing pauses auto-send until a manual send. During a call the box scrolls to the newest words.
+- The first partial of new speech stops Wren. During a call the audio session is `play-and-record`, since `playback` (set by voice) blocks the mic on iOS.
+- Wren no longer replays its last line after a reload: the segment cursor is saved per channel in localStorage and reset when `X-Wren-Instance` changes.
+- tstt runs from `~/Library/LaunchAgents/ai.spelabs.tstt.plist` (`--silence-ms 700`).
+- Tests: `test/call-relay.test.ts`, `test/call-audio.test.ts`, `test/call-draft.test.ts`, cursor case in `test/wren.test.ts`.

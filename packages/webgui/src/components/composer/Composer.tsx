@@ -1,5 +1,5 @@
 import { enterSubmits as enterSubmitsFn, historyNavDirection } from "./useComposerKeyboard";
-import { ArrowUp, Paperclip, Square, Zap, List } from "lucide-react";
+import { ArrowUp, Lock, Paperclip, Phone, PhoneOff, Square, Zap, List } from "lucide-react";
 import { createPromptHistoryNavigator } from "../../lib/prompt-history";
 
 /**
@@ -15,7 +15,23 @@ function keepTextareaFocus(e: { preventDefault(): void }): void {
 	e.preventDefault();
 }
 
-import { useState, useRef, useCallback, useEffect, useLayoutEffect, memo } from "react";
+import { useState, useRef, useCallback, useEffect, useLayoutEffect, useSyncExternalStore, memo } from "react";
+import type { CallSession } from "../../lib/call-session";
+import {
+	CALL_GRACE_MS,
+	CALL_HOLD_TAP_MS,
+	type CallHold,
+	type CallDraft,
+	type CallDraftStep,
+	callDraftFinal,
+	callDraftFlush,
+	callDraftPress,
+	callDraftManualSend,
+	callDraftPartial,
+	callDraftRelease,
+	callDraftUserEdit,
+	startCallDraft,
+} from "../../lib/call-draft";
 import { escapeAction, isClearDraftKey } from "../../lib/focus-model";
 import type { ReactNode } from "react";
 import type { RpcAvailableSlashCommand } from "@oh-my-pi/pi-coding-agent/modes/rpc/rpc-types";
@@ -59,6 +75,15 @@ export interface ComposerProps {
 	onExitFocus?(): void;
 	/** File/path completion source (desktop only); omitted disables `@`/Tab completion. */
 	complete?: CompleteFn;
+	/** Call mode: live speech fills the box and finals send through `onSend`. */
+	call?: ComposerCall;
+}
+
+export interface ComposerCall {
+	/** Open call, or null when none. */
+	session: CallSession | null;
+	/** Starts a call when none is open, else hangs up. */
+	onToggle(): void;
 }
 
 /** Max textarea rows before scrolling */
@@ -80,6 +105,7 @@ export const Composer = memo(function Composer({
 	onExitFocus,
 	draftKey,
 	complete,
+	call,
 }: ComposerProps): ReactNode {
 	const [text, setText] = useState(() => (draftKey ? readDraft(draftKey).text : ""));
 	const [busyMode, setBusyMode] = useState<"steer" | "followUp">("steer");
@@ -108,6 +134,79 @@ export const Composer = memo(function Composer({
 	}
 	const trimmed = text.trim();
 	const canSend = trimmed.length > 0 || images.length > 0 || pastes.length > 0;
+	const callSession = call?.session ?? null;
+	const callState = useSyncExternalStore(
+		useCallback((l: () => void) => callSession?.subscribe(l) ?? (() => {}), [callSession]),
+		() => callSession?.state ?? null,
+	);
+	const callDraftRef = useRef<CallDraft>({ paused: false, shown: "", pending: "", hold: "off" });
+	const applyCallRef = useRef<((step: CallDraftStep) => void) | null>(null);
+	const [hold, setHold] = useState<CallHold>("off");
+	/** Pointer-down time of the press on the pill; null when not pressed. */
+	const pressAtRef = useRef<number | null>(null);
+	const graceRef = useRef<Timer | undefined>(undefined);
+	/** When the pending-send timer started (keys the drain animations); null when not running. */
+	const [graceStartedAt, setGraceStartedAt] = useState<number | null>(null);
+	const stopGrace = useCallback((): void => {
+		clearTimeout(graceRef.current);
+		setGraceStartedAt(null);
+	}, []);
+	const liveRef = useRef({ text, busy, mode: compacting ? ("followUp" as const) : busyMode, onSend });
+	liveRef.current = { text, busy, mode: compacting ? "followUp" : busyMode, onSend };
+	useEffect(() => {
+		if (!callSession) return;
+		callDraftRef.current = startCallDraft(liveRef.current.text);
+		setHold("off");
+		const apply = (step: CallDraftStep): void => {
+			const live = liveRef.current;
+			callDraftRef.current = step.draft;
+			if (step.timer !== null) stopGrace();
+			if (step.timer === "start") {
+				setGraceStartedAt(Date.now());
+				graceRef.current = setTimeout(
+					() => apply(callDraftFlush(callDraftRef.current, liveRef.current.text)),
+					CALL_GRACE_MS,
+				);
+			}
+			let write = step.write;
+			if (step.send !== null && live.onSend(step.send, resolveSendMode(live.busy, live.mode)) === false) {
+				// Refused send: keep the words in the box as the user's draft.
+				write = step.send;
+				callDraftRef.current = callDraftUserEdit();
+			}
+			setHold(callDraftRef.current.hold);
+			if (write === null) return;
+			live.text = write;
+			setText(write);
+			// Speech grows at the end; keep the newest words in view once the box hits its max height.
+			requestAnimationFrame(() => {
+				const el = textareaRef.current;
+				if (el) el.scrollTop = el.scrollHeight;
+			});
+		};
+		applyCallRef.current = apply;
+		const unsub = callSession.onTranscript(ev => {
+			const box = liveRef.current.text;
+			apply(
+				ev.kind === "partial"
+					? callDraftPartial(callDraftRef.current, ev.text, box)
+					: callDraftFinal(callDraftRef.current, ev.text, box),
+			);
+		});
+		return () => {
+			unsub();
+			// Call over: pending speech is sent now, not dropped.
+			apply(callDraftFlush(callDraftRef.current, liveRef.current.text));
+		};
+	}, [callSession, stopGrace]);
+	const releaseHold = useCallback((): void => {
+		const at = pressAtRef.current;
+		// pointerup is followed by lostpointercapture: release once.
+		if (at === null) return;
+		pressAtRef.current = null;
+		const tap = Date.now() - at < CALL_HOLD_TAP_MS;
+		applyCallRef.current?.(callDraftRelease(callDraftRef.current, liveRef.current.text, tap));
+	}, []);
 
 	const handleSend = useCallback(() => {
 		if (!canSend) {
@@ -123,6 +222,9 @@ export const Composer = memo(function Composer({
 			composeRichText(text, pastes),
 		);
 		if (accepted === false) return;
+		callDraftRef.current = callDraftManualSend();
+		setHold("off");
+		stopGrace();
 		setText("");
 		setImages([]);
 		setPastes([]);
@@ -341,6 +443,11 @@ export const Composer = memo(function Composer({
 	function handleChange(e: React.ChangeEvent<HTMLTextAreaElement>): void {
 		const val = e.target.value;
 		setText(val);
+		if (callSession) {
+			callDraftRef.current = callDraftUserEdit();
+			setHold("off");
+			stopGrace();
+		}
 		navRef.current.onEdit(val);
 		setSlashDismissed(false);
 		setSlashIndex(0);
@@ -412,6 +519,53 @@ export const Composer = memo(function Composer({
 
 	return (
 		<div className={"cmp-composer" + (focusedAgentId ? " cmp-composer--focused" : "")}>
+			{callState && (
+				<div className="cmp-callbar" data-phase={callState.phase} role="status">
+					<span className="cmp-callbar-dot" data-speaking={callState.partial ? "" : undefined} />
+					<button
+						type="button"
+						className={"cmp-callbar-hold" + (hold !== "off" ? " cmp-callbar-hold--on" : "")}
+						aria-pressed={hold !== "off"}
+						title="Hold to keep talking without sending; tap to lock"
+						onPointerDown={e => {
+							e.preventDefault();
+							e.currentTarget.setPointerCapture(e.pointerId);
+							pressAtRef.current = Date.now();
+							applyCallRef.current?.(callDraftPress(callDraftRef.current));
+						}}
+						onPointerUp={releaseHold}
+						onPointerCancel={releaseHold}
+						onLostPointerCapture={releaseHold}
+						onClick={e => e.preventDefault()}
+						onContextMenu={e => e.preventDefault()}
+					>
+						{hold === "latched" && <Lock size={14} className="cmp-callbar-lock" />}
+						{hold !== "off"
+							? "holding"
+							: callState.phase === "error"
+								? callState.error
+								: callState.phase === "connecting"
+									? "connecting"
+									: callState.phase === "listening"
+										? graceStartedAt !== null
+											? "sending…"
+											: callState.partial
+												? "speaking"
+												: "listening"
+										: "hanging up"}
+					</button>
+					<button type="button" className="cmp-callbar-end" onClick={call?.onToggle} aria-label="Hang up">
+						<PhoneOff size={14} />
+					</button>
+					{graceStartedAt !== null && (
+						<span
+							key={graceStartedAt}
+							className="cmp-callbar-drain"
+							style={{ animationDuration: `${CALL_GRACE_MS}ms` }}
+						/>
+					)}
+				</div>
+			)}
 			{files.open && <FileAutocomplete items={files.items} index={files.index} onAccept={files.accept} />}
 			{showSlash && <SlashAutocomplete matches={slashMatches} index={activeSlash} onSelect={handleSlashSelect} />}
 			{(images.length > 0 || pastes.length > 0) && (
@@ -524,6 +678,19 @@ export const Composer = memo(function Composer({
 					onChange={handleFileChange}
 					tabIndex={-1}
 				/>
+				{call && (
+					<button
+						type="button"
+						className={"cmp-round cmp-call" + (callSession ? " cmp-call--on" : "")}
+						onMouseDown={keepTextareaFocus}
+						onClick={call.onToggle}
+						aria-pressed={callSession !== null}
+						aria-label={callSession ? "Hang up call" : "Start call"}
+						title={callSession ? "Hang up call" : "Start call"}
+					>
+						<Phone size={18} />
+					</button>
+				)}
 				<button
 					type="button"
 					className={"cmp-round cmp-btn-primary" + (queueing ? " cmp-send--queue" : "")}
@@ -533,6 +700,13 @@ export const Composer = memo(function Composer({
 					aria-label={busy ? (queueing ? "Queue" : "Steer") : "Send"}
 					title={busy ? (queueing ? "Queue" : "Steer") : "Send"}
 				>
+					{graceStartedAt !== null && (
+						<span
+							key={graceStartedAt}
+							className="cmp-send-drain"
+							style={{ animationDuration: `${CALL_GRACE_MS}ms` }}
+						/>
+					)}
 					<ArrowUp size={18} />
 				</button>
 			</div>

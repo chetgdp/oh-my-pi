@@ -94,6 +94,7 @@ Each daemon has its own password. Anyone who logs in can prompt your agents, and
 | `WEBGUI_NO_AUTH` | (unset) | `1` disables the login. The server logs a warning. |
 | `WEBGUI_AUTH_FILE` | `~/.omp/webgui/auth.json` | Password and session-key file, for the daemon and `run passwd` |
 | `WEBGUI_OMP_BIN` | `omp` on `PATH` | omp executable used for launch and resume (`omp host start`) |
+| `WEBGUI_STT_URL` | `ws://127.0.0.1:8766/ws` | Speech-to-text server for call mode: [tstt](https://github.com/spelabs-ai/tstt) `serve` (`tstt serve --port 8766 --silence-ms 700`). Call mode shows "Speech server unavailable" without it. |
 
 ## Run it as a service
 

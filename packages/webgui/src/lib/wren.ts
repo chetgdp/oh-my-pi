@@ -169,6 +169,25 @@ export function getOrCreateChannelId(): string {
 	}
 }
 
+interface WrenCursor {
+	instance: string | null;
+	epoch: number;
+	seq: number;
+}
+
+// Wren keeps fetched segments buffered, so a reload that restarts at after=0 replays them.
+function loadCursor(channel: string): WrenCursor | null {
+	try {
+		const raw = globalThis.localStorage?.getItem(`webgui.wren.cursor.${channel}`);
+		if (!raw) return null;
+		const c = JSON.parse(raw) as Partial<WrenCursor>;
+		if (typeof c.seq !== "number" || typeof c.epoch !== "number") return null;
+		return { instance: typeof c.instance === "string" ? c.instance : null, epoch: c.epoch, seq: c.seq };
+	} catch {
+		return null;
+	}
+}
+
 class WrenController {
 	#enabled = false;
 	#speaking = false;
@@ -187,6 +206,7 @@ class WrenController {
 	#lastSeq = -1;
 	#lastEpoch = -1;
 	#playedSeq = -1;
+	#instance: string | null = null;
 	#nextTime = 0;
 	#scheduled: ScheduledEntry[] = [];
 	#reportTimer: Timer | null = null;
@@ -624,6 +644,15 @@ class WrenController {
 	/** Runs until disabled or superseded: disable()+enable() bumps `gen`, retiring a loop parked in an aborted fetch. */
 	async #loop(gen: number): Promise<void> {
 		const live = (): boolean => this.#running && gen === this.#loopGen;
+		if (this.#lastSeq < 0) {
+			const saved = loadCursor(this.#channel);
+			if (saved) {
+				this.#instance = saved.instance;
+				this.#lastEpoch = saved.epoch;
+				this.#lastSeq = saved.seq;
+				this.#playedSeq = saved.seq;
+			}
+		}
 		while (live()) {
 			const ac = new AbortController();
 			this.#pollAbort = ac;
@@ -633,11 +662,20 @@ class WrenController {
 
 				if (!live()) break;
 
+				// A new instance restarts seqs and epochs; the API requires resetting cursors.
+				const instance = res.headers.get("X-Wren-Instance");
+				if (instance !== null && this.#instance !== null && instance !== this.#instance) {
+					this.#flushForEpoch();
+					this.#lastEpoch = -1;
+					this.#lastSeq = -1;
+					this.#playedSeq = -1;
+				}
+				if (instance !== null) this.#instance = instance;
+
 				const epochHeader = res.headers.get("X-Epoch");
 				const seqHeader = res.headers.get("X-Seq");
 				const epoch = epochHeader != null ? parseInt(epochHeader, 10) : -1;
 				const seq = seqHeader != null ? parseInt(seqHeader, 10) : -1;
-
 				if (res.status === 204) {
 					if (epoch >= 0 && this.#lastEpoch >= 0 && epoch !== this.#lastEpoch) {
 						this.#flushForEpoch();
@@ -651,6 +689,7 @@ class WrenController {
 						this.#error = null;
 						this.#notify();
 					}
+					this.#saveCursor();
 					continue;
 				}
 
@@ -692,6 +731,7 @@ class WrenController {
 				if (seq >= 0) {
 					this.#lastSeq = seq;
 				}
+				this.#saveCursor();
 
 				const data = await res.arrayBuffer();
 				if (!live()) break;
@@ -715,6 +755,17 @@ class WrenController {
 		}
 		// A superseded loop must not clear the current loop's controller.
 		if (gen === this.#loopGen) this.#pollAbort = null;
+	}
+
+	#saveCursor(): void {
+		try {
+			globalThis.localStorage?.setItem(
+				`webgui.wren.cursor.${this.#channel}`,
+				JSON.stringify({ instance: this.#instance, epoch: this.#lastEpoch, seq: this.#lastSeq }),
+			);
+		} catch {
+			// Storage blocked: the cost is one replay after the next reload.
+		}
 	}
 
 	// Exposed for tests

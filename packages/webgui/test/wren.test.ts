@@ -237,6 +237,28 @@ describe("Wren per-session voice preference", () => {
 		expect(readVoicePref("srv:a")).toBe(true);
 	});
 
+	it("resumes the segment cursor after a reload, and resets it when the Wren instance changes", async () => {
+		const hooks: WrenTestHooks = _resetWrenForTesting();
+		hooks.setAudioContext(createMockAudioContext().ctx);
+		store.set(`webgui.wren.cursor.${hooks.getChannel()}`, JSON.stringify({ instance: "p1.1", epoch: 3, seq: 7 }));
+		const afters: string[] = [];
+		globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+			const url = new URL(String(input));
+			if (!url.pathname.endsWith("/segment")) return new Response("{}", { status: 200 });
+			afters.push(url.searchParams.get("after") ?? "");
+			if (afters.length === 1) {
+				return new Response(null, { status: 204, headers: { "X-Wren-Instance": "p2.1", "X-Epoch": "0" } });
+			}
+			const { promise, reject } = Promise.withResolvers<Response>();
+			init?.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
+			return await promise;
+		}) as typeof globalThis.fetch;
+		await enableVoice();
+		await flushMicrotasks();
+		expect(afters).toEqual(["7", "-1"]);
+		disableVoice();
+	});
+
 	it("a saved-on session arms, and the first pointerdown enables without claiming Wren's active client", async () => {
 		store.set("webgui.voice.srv:a", "1");
 		const hooks: WrenTestHooks = _resetWrenForTesting();

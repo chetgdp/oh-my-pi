@@ -12,6 +12,7 @@ import {
 	ListChecks,
 	ListTodo,
 	Pencil,
+	Phone,
 	RotateCcw,
 	Shrink,
 	Trash2,
@@ -94,6 +95,8 @@ export interface ControlCenterProps {
 	onTogglePlan: () => void;
 	voice: boolean;
 	onToggleVoice: () => void;
+	/** Opens call mode; omitted when the session has no reachable server. */
+	onStartCall?: () => void;
 	expandAll: boolean;
 	onToggleExpandAll: () => void;
 	/** Soft-wrap code fences, tool output and diffs (global, persisted). */
@@ -701,6 +704,20 @@ export function ControlCenter(props: ControlCenterProps): ReactNode {
 									</button>
 								</div>
 								<div className="cc-rnd">
+									{props.onStartCall && (
+										<button
+											type="button"
+											onClick={() => {
+												onClose();
+												props.onStartCall?.();
+											}}
+										>
+											<span className="cc-c">
+												<Phone size={18} />
+											</span>
+											Call
+										</button>
+									)}
 									{props.onRename && (
 										<button
 											type="button"

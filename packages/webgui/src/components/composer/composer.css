@@ -288,3 +288,173 @@ html[data-standalone="true"]:not([data-keyboard="true"]) .cmp-composer {
 .cmp-composer--focused .cmp-field {
 	border-color: var(--border);
 }
+
+/* Call mode */
+
+.cmp-call {
+	border: 1.5px solid var(--border);
+	background: none;
+	color: var(--fg-muted);
+}
+
+.cmp-call--on {
+	border-color: var(--accent);
+	background: color-mix(in srgb, var(--accent) 16%, transparent);
+	color: var(--accent);
+}
+
+.cmp-callbar {
+	align-self: center;
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	max-width: 100%;
+	padding: 2px 4px 2px 12px;
+	border: 1px solid var(--border);
+	border-radius: 16px;
+	background: var(--bg-raised);
+	font-size: calc(12px * var(--font-scale));
+	color: var(--fg-muted);
+}
+
+.cmp-callbar-dot {
+	flex: none;
+	width: 8px;
+	height: 8px;
+	border-radius: 4px;
+	background: var(--fg-muted);
+}
+
+.cmp-callbar[data-phase="listening"] .cmp-callbar-dot {
+	background: var(--accent);
+}
+
+.cmp-callbar-dot[data-speaking] {
+	animation: cmp-callbar-pulse 1s ease-in-out infinite;
+}
+
+.cmp-callbar[data-phase="error"] {
+	color: var(--err);
+}
+
+.cmp-callbar[data-phase="error"] .cmp-callbar-dot {
+	background: var(--err);
+}
+
+.cmp-callbar-end {
+	flex: none;
+	width: 28px;
+	height: 28px;
+	padding: 0;
+	border: none;
+	border-radius: 14px;
+	display: grid;
+	place-items: center;
+	background: color-mix(in srgb, var(--err) 14%, transparent);
+	color: var(--err);
+	cursor: pointer;
+}
+
+@keyframes cmp-callbar-pulse {
+	50% {
+		opacity: 0.35;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.cmp-callbar-dot[data-speaking] {
+		animation: none;
+	}
+}
+
+/* Call grace window: pending speech sends when the drain empties. */
+
+.cmp-callbar {
+	position: relative;
+	overflow: hidden;
+}
+
+/* The status pill is the press-and-hold target. */
+.cmp-callbar-hold {
+	flex: 1 1 auto;
+	min-width: 120px;
+	min-height: 48px;
+	padding: 0 16px;
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	border: 1px solid transparent;
+	border-radius: 22px;
+	background: none;
+	font: inherit;
+	color: inherit;
+	text-align: left;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	cursor: pointer;
+	touch-action: none;
+	user-select: none;
+	-webkit-user-select: none;
+	-webkit-touch-callout: none;
+}
+
+.cmp-callbar-lock {
+	flex: none;
+}
+
+.cmp-callbar-hold--on {
+	border-color: var(--accent);
+	background: color-mix(in srgb, var(--accent) 16%, transparent);
+	color: var(--accent);
+}
+
+.cmp-callbar-drain {
+	position: absolute;
+	left: 0;
+	right: 0;
+	bottom: 0;
+	height: 2px;
+	background: var(--accent);
+	transform-origin: left;
+	animation: cmp-drain linear forwards;
+}
+
+.cmp-btn-primary {
+	position: relative;
+	overflow: hidden;
+}
+
+.cmp-send-drain {
+	position: absolute;
+	inset: 0;
+	background: color-mix(in srgb, var(--accent-fg) 30%, transparent);
+	transform-origin: bottom;
+	animation: cmp-drain-y linear forwards;
+	pointer-events: none;
+}
+
+@keyframes cmp-drain {
+	from {
+		transform: scaleX(1);
+	}
+	to {
+		transform: scaleX(0);
+	}
+}
+
+@keyframes cmp-drain-y {
+	from {
+		transform: scaleY(1);
+	}
+	to {
+		transform: scaleY(0);
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.cmp-callbar-drain,
+	.cmp-send-drain {
+		animation: none;
+	}
+}

@@ -1,6 +1,6 @@
 import index from "../../index.html";
 import type { Server } from "bun";
-import type { RelayData } from "./relay";
+import { daemonWebSocketHandler, type SocketData, upgradeCall } from "./call";
 import type { DaemonOptions } from "./options";
 import { handleLiveRequest, invalidateLiveSessions, resolveLiveEndpoint } from "./live";
 import { handlePastRequest, invalidatePastSessions } from "./past";
@@ -10,7 +10,7 @@ import { handleExportRequest } from "./export";
 import { handleDirsRequest } from "./dirs";
 import { handleCompleteRequest } from "./complete";
 import { handleShaderDumpRequest } from "./shader-dump";
-import { upgradeRelay, relayWebSocketHandler } from "./relay";
+import { upgradeRelay } from "./relay";
 import { serveStatic } from "./static";
 import { handleAppRequest, loadMountedApps } from "./apps";
 import { corsHeaders, preflightResponse, validateHostAndOrigin } from "./security";
@@ -21,7 +21,7 @@ import * as path from "node:path";
 export async function handleRequest(
 	req: Request,
 	opts: DaemonOptions,
-	server?: Server<RelayData>,
+	server?: Server<SocketData>,
 	distDir?: string,
 ): Promise<Response | undefined> {
 	const sec = validateHostAndOrigin(req, { allowedHosts: opts.allowedHosts });
@@ -62,7 +62,7 @@ export async function handleRequest(
 async function handleLogin(
 	req: Request,
 	auth: AuthStore | undefined,
-	server: Server<RelayData> | undefined,
+	server: Server<SocketData> | undefined,
 ): Promise<Response> {
 	if (req.method !== "POST") return new Response("method not allowed", { status: 405 });
 	if (!auth) return Response.json({ error: "invalid password" }, { status: 401 });
@@ -94,7 +94,7 @@ async function handleLogin(
 async function routeRequest(
 	req: Request,
 	opts: DaemonOptions,
-	server: Server<RelayData> | undefined,
+	server: Server<SocketData> | undefined,
 	distDir: string | undefined,
 ): Promise<Response | undefined> {
 	const url = new URL(req.url);
@@ -146,6 +146,12 @@ async function routeRequest(
 			return appRes;
 		}
 	}
+	// Call mode (before the relay, whose /ws/:instanceId pattern would match "call").
+	if (server) {
+		const callRes = upgradeCall(req, url, server);
+		if (callRes !== null) return callRes;
+	}
+
 	// WebSocket relay
 	if (pathname.startsWith("/ws/") && server) {
 		const resolve = (id: string) => resolveLiveEndpoint(id, opts);
@@ -171,7 +177,7 @@ export function createServer(
 		port: number;
 		distDir: string;
 	},
-): Server<RelayData> {
+): Server<SocketData> {
 	const isDev = process.env.WEBGUI_DEV === "1";
 
 	if (isDev) {
@@ -192,7 +198,7 @@ export function createServer(
 				},
 				"/*": index,
 			},
-			websocket: relayWebSocketHandler,
+			websocket: daemonWebSocketHandler,
 		});
 	}
 
@@ -203,7 +209,7 @@ export function createServer(
 		fetch(req, server) {
 			return handleRequest(req, opts, server, opts.distDir);
 		},
-		websocket: relayWebSocketHandler,
+		websocket: daemonWebSocketHandler,
 	});
 }
 

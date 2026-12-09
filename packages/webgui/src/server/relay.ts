@@ -13,6 +13,8 @@ export interface RelayTarget {
 }
 
 export interface RelayData {
+	/** Discriminant for the daemon's shared websocket handler (see call.ts `SocketData`). */
+	kind?: "relay";
 	target: RelayTarget;
 	/** Client's cached available-commands hash, forwarded so the host can skip an unchanged startup push. */
 	commandsHash?: string;

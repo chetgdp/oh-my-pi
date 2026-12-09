@@ -51,6 +51,7 @@ import { NowStrip } from "./components/shell/NowStrip";
 import type { PinnedAgentRow } from "./lib/pinned-subagents-model";
 import { ControlCenter, useLegacyControlCenterLink } from "./components/shell/ControlCenter";
 import type { ControlCenterPanel, ControlCenterView, ThinkingOption } from "./components/shell/ControlCenter";
+import { CallSession } from "./lib/call-session";
 import { pickAlert } from "./lib/alert-priority";
 import { isOffline, liveLine } from "./lib/live-line";
 import type { LiveLineFocus } from "./lib/live-line";
@@ -61,7 +62,7 @@ import { LazyModule } from "./lib/lazy-module";
 import { contextLevel } from "./lib/context-usage";
 import { countTodoProgress } from "./lib/todo-model";
 import { fmtCost, fmtTokens } from "./lib/format";
-import { getWrenChannel, getWrenState, setVoiceSession, subscribeWren, toggleVoice } from "./lib/wren";
+import { getWrenChannel, getWrenState, setVoiceSession, stopSpeaking, subscribeWren, toggleVoice } from "./lib/wren";
 import { bindVoiceChannel, type VoiceChannelBinding } from "./lib/voice-channel";
 import { TranscriptView } from "./components/transcript/Transcript";
 import { Composer } from "./components/composer/Composer";
@@ -772,6 +773,58 @@ export function App(): ReactNode {
 	const [ccView, setCcView] = useState<ControlCenterView>("home");
 	const closeCc = useCallback(() => setCcOpen(false), []);
 	const toggleCc = useCallback(() => setCcOpen(v => !v), []);
+	const [call, setCall] = useState<CallSession | null>(null);
+	const toggleCall = useCallback((): void => {
+		if (call) {
+			// A failed call is already torn down; dismissing its bar is the hang-up.
+			if (call.state.phase === "error") setCall(null);
+			else void call.hangUp();
+			return;
+		}
+		if (instanceId === null) return;
+		const ref = parseSessionKey(instanceId);
+		const sessionUrl = servers.wsUrl(ref);
+		const base = servers.baseUrl(ref.serverId);
+		if (sessionUrl === null || base === null) return;
+		const url = new URL(sessionUrl);
+		url.pathname = "/ws/call";
+		const session = new CallSession({
+			url: url.toString(),
+			protocols: servers.auth.wsProtocols(base),
+			probe: async httpUrl => (await servers.auth.fetcherFor(base)(httpUrl)).status,
+			onStart: () => {
+				// Voice on through the toggle's own path; already on → reclaim speech for this tab.
+				// An armed pref enables on this click's gesture listener.
+				const w = getWrenState();
+				if (w.enabled) attachRef.current?.voice.beforePrompt();
+				else if (!w.armed) toggleVoice();
+			},
+			onSpeechStart: () => {
+				if (getWrenState().speaking) void stopSpeaking();
+			},
+		});
+		setCall(session);
+		void session.start();
+	}, [call, instanceId, servers]);
+	// Leaving the session ends its call.
+	// biome-ignore lint/correctness/useExhaustiveDependencies: instanceId is the reset key
+	useEffect(() => () => setCall(null), [instanceId]);
+	useEffect(() => {
+		if (!call) return;
+		const onVisibility = (): void => {
+			if (browserDocument.visibilityState === "hidden") void call.hangUp();
+		};
+		const unsub = call.subscribe(() => {
+			if (call.state.phase === "ended") setCall(cur => (cur === call ? null : cur));
+		});
+		browserDocument.addEventListener("visibilitychange", onVisibility);
+		return () => {
+			unsub();
+			browserDocument.removeEventListener("visibilitychange", onVisibility);
+			void call.hangUp();
+		};
+	}, [call]);
+	const composerCall = useMemo(() => ({ session: call, onToggle: toggleCall }), [call, toggleCall]);
 	const openCc = useCallback(() => setCcOpen(true), []);
 	useLegacyControlCenterLink(route, view => {
 		setCcView(view);
@@ -1089,6 +1142,7 @@ export function App(): ReactNode {
 								onSend={handleSend}
 								onAbort={handleAbort}
 								complete={handleComplete}
+								call={composerCall}
 							/>
 						</PromptDock>
 					) : (
@@ -1159,6 +1213,7 @@ export function App(): ReactNode {
 					onTogglePlan={handleTogglePlan}
 					voice={wrenState.enabled || wrenState.armed}
 					onToggleVoice={toggleVoice}
+					onStartCall={call ? undefined : toggleCall}
 					expandAll={expandAll}
 					onToggleExpandAll={toggleExpandAll}
 					codeWrap={codeWrap}

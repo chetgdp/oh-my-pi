@@ -17,7 +17,11 @@ Finished work lives in HISTORY.md
 ### ux
 
 #### call mode
-- how do we do a 1-on-1 call mode with the agent? with otis and wren you have something that can go back and forth with command mode but you always have to say send and it is awkward. A call mode listens and can engage properly but in grok bot and muse it always interrupts, the voice models are very annoying and lack intelligence. There is a disconnect between the voice model and the actual main agent.
+- first version done 2026-12-09 (HISTORY.md "Call mode"). Open:
+  - replace tstt with Otis as the speech server: proposal and checks for the Otis agent in `~/Code/voice-ml/otis/docs/streaming-server-proposal.md`; the webgui needs no change
+  - Wren drops the last segments of some replies (server side, `stale_batch_close`): `~/Code/voice-ml/wren/docs/issue-truncated-speech.md`. Rule out the webgui barge-in `/stop` and active claims first
+  - barge-in uses Wren's global stop, not this session's channel
+  - a refused `/ws/call` upgrade shows only "Could not connect to call server", not the real status (401, 409)
 
 #### this is all "new UX"
 - https://webdev.teknium.io/ idk but make it nice
