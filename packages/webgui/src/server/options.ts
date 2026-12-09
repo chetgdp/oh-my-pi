@@ -1,4 +1,5 @@
 import type { MountedApp } from "./apps";
+import type { AuthStore } from "./auth";
 
 export interface DaemonOptions {
 	registryDir?: string;
@@ -8,4 +9,8 @@ export interface DaemonOptions {
 	appsConfigFile?: string;
 	mounts?: Map<string, MountedApp>;
 	allowedHosts?: string[];
+	/** Session-key store. Without it every protected route answers 401 unless `noAuth` is set. */
+	auth?: AuthStore;
+	/** WEBGUI_NO_AUTH=1: skip the login gate entirely. */
+	noAuth?: boolean;
 }

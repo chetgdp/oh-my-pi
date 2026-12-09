@@ -8,6 +8,7 @@ import { handleLiveRequest, invalidateLiveSessions, listLiveSessions, resolveLiv
 import { launchSession } from "../src/server/launch";
 import { writeFakeOmp } from "./fake-omp";
 import { handleRequest } from "../src/server/index";
+import { authFixture } from "./auth-fixture";
 import type { DaemonOptions } from "../src/server/options";
 
 function makeTmpDir(): string {
@@ -255,11 +256,12 @@ describe("live endpoint", () => {
 			await publish(opts, "a");
 			await listLiveSessions(opts);
 			await publish(opts, "b");
+			const { auth, bearer } = await authFixture(opts.registryDir!);
 			const req = new Request("http://localhost/api/live/unknown/shutdown", {
 				method: "POST",
-				headers: { host: "localhost" },
+				headers: { host: "localhost", ...bearer },
 			});
-			await handleRequest(req, opts);
+			await handleRequest(req, { ...opts, auth });
 			expect(await listLiveSessions(opts)).toHaveLength(2);
 		});
 	});

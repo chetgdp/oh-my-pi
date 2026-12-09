@@ -102,6 +102,7 @@ function SettingsScreen(): ReactNode {
 import { TodoPanel } from "./components/todos/TodoPanel";
 import { SessionsScreen } from "./components/sessions/SessionsScreen";
 import { UsageScreen } from "./components/usage/UsageScreen";
+import { LoginPrompt } from "./components/auth/LoginPrompt";
 import { createServerOperator, parseSessionKey } from "./lib/servers";
 import { useSignalAppReadyWhen } from "./lib/splash-signal";
 import "./styles/app.css";
@@ -263,7 +264,14 @@ export function App(): ReactNode {
 
 	const [attachKey, setAttachKey] = useState(0);
 
-	// Attach to session when instanceId changes
+	const attachBase = instanceId === null ? null : servers.baseUrl(parseSessionKey(instanceId).serverId);
+	// A new key (login) reconnects at once instead of waiting out the reconnect backoff.
+	const attachToken = useSyncExternalStore(servers.auth.subscribe, () =>
+		attachBase === null ? null : servers.auth.token(attachBase),
+	);
+
+	// Attach to session when instanceId or its session key changes
+	// biome-ignore lint/correctness/useExhaustiveDependencies: attachToken is an intentional reconnect key
 	useEffect(() => {
 		if (attachRef.current) {
 			attachRef.current.store.dispose();
@@ -276,16 +284,20 @@ export function App(): ReactNode {
 			return;
 		}
 
-		const url = servers.wsUrl(parseSessionKey(instanceId));
+		const ref = parseSessionKey(instanceId);
+		const url = servers.wsUrl(ref);
 		// The route names a server that was removed from this browser's list.
 		if (url === null) {
 			notify("error", "Unknown server for this session");
 			navigate({ kind: "sessions" });
 			return;
 		}
+		const base = servers.baseUrl(ref.serverId) ?? "";
 		const client = new RpcWebClient({
 			url,
 			reconnect: { enabled: true },
+			protocols: () => servers.auth.wsProtocols(base),
+			onConnectFailure: () => servers.auth.checkAfterSocketFailure(base),
 			commandsHash: () => readCachedCommands(instanceId)?.hash,
 		} as ConstructorParameters<typeof RpcWebClient>[0]);
 		const store = createSessionStore(client, { instanceId });
@@ -318,7 +330,7 @@ export function App(): ReactNode {
 				attachRef.current = null;
 			}
 		};
-	}, [instanceId]);
+	}, [instanceId, attachToken]);
 
 	// useSyncExternalStore with the current store
 	const currentStore = attachRef.current?.store ?? null;
@@ -548,11 +560,12 @@ export function App(): ReactNode {
 					if (base === null) return;
 					const agentId = curFocus.agentId;
 					notify("info", "Exporting HTML...");
-					fetch(`${base}/api/live/${encodeURIComponent(ref.instanceId)}/export`, {
-						method: "POST",
-						headers: { "content-type": "application/json" },
-						body: JSON.stringify({ agentId }),
-					})
+					servers.auth
+						.fetcherFor(base)(`${base}/api/live/${encodeURIComponent(ref.instanceId)}/export`, {
+							method: "POST",
+							headers: { "content-type": "application/json" },
+							body: JSON.stringify({ agentId }),
+						})
 						.then(async res => {
 							if (!res.ok) {
 								const msg = await res.text();
@@ -1007,6 +1020,7 @@ export function App(): ReactNode {
 
 	return (
 		<>
+			<LoginPrompt servers={servers} />
 			<AppShell
 				topbar={isSessionsPage ? undefined : topBar(false)}
 				sidebar={

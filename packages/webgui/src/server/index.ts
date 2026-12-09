@@ -14,6 +14,7 @@ import { upgradeRelay, relayWebSocketHandler } from "./relay";
 import { serveStatic } from "./static";
 import { handleAppRequest, loadMountedApps } from "./apps";
 import { corsHeaders, preflightResponse, validateHostAndOrigin } from "./security";
+import { AuthStore, defaultAuthFile, requestToken } from "./auth";
 import { getBaseConfigRoot } from "@oh-my-pi/pi-utils";
 import * as path from "node:path";
 
@@ -27,17 +28,67 @@ export async function handleRequest(
 	if (!sec.valid) {
 		return new Response(sec.reason ?? "forbidden", { status: sec.status ?? 403 });
 	}
-	if (!new URL(req.url).pathname.startsWith("/api/")) {
+	const { pathname } = new URL(req.url);
+	const isApi = pathname.startsWith("/api/");
+	const isWs = pathname.startsWith("/ws/");
+	if (!isApi && !isWs) {
 		return routeRequest(req, opts, server, distDir);
 	}
-	if (req.method === "OPTIONS") {
+	if (isApi && req.method === "OPTIONS") {
 		return preflightResponse(req);
 	}
-	const res = await routeRequest(req, opts, server, distDir);
-	if (res) {
+	let res: Response | undefined;
+	if (opts.noAuth) {
+		res = await routeRequest(req, opts, server, distDir);
+	} else if (pathname === "/api/login") {
+		res = await handleLogin(req, opts.auth, server);
+	} else {
+		const token = requestToken(req, isWs);
+		if (!opts.auth || !token || !opts.auth.verifyToken(token)) {
+			res = Response.json({ error: "unauthorized" }, { status: 401 });
+		} else if (pathname === "/api/logout" && req.method === "POST") {
+			await opts.auth.revokeToken(token);
+			res = new Response(null, { status: 204 });
+		} else {
+			res = await routeRequest(req, opts, server, distDir);
+		}
+	}
+	if (res && isApi) {
 		for (const [name, value] of Object.entries(corsHeaders(req))) res.headers.set(name, value);
 	}
 	return res;
+}
+
+async function handleLogin(
+	req: Request,
+	auth: AuthStore | undefined,
+	server: Server<RelayData> | undefined,
+): Promise<Response> {
+	if (req.method !== "POST") return new Response("method not allowed", { status: 405 });
+	if (!auth) return Response.json({ error: "invalid password" }, { status: 401 });
+	const ip = server?.requestIP(req)?.address ?? "unknown";
+	const wait = auth.retryAfterMs(ip);
+	if (wait > 0) {
+		return Response.json(
+			{ error: "rate limited" },
+			{
+				status: 429,
+				headers: { "Retry-After": String(Math.ceil(wait / 1000)), "Access-Control-Expose-Headers": "Retry-After" },
+			},
+		);
+	}
+	let password: unknown;
+	try {
+		password = ((await req.json()) as { password?: unknown } | null)?.password;
+	} catch {
+		return Response.json({ error: "invalid body" }, { status: 400 });
+	}
+	if (typeof password !== "string" || !(await auth.verifyPassword(password))) {
+		auth.recordFailure(ip);
+		return Response.json({ error: "invalid password" }, { status: 401 });
+	}
+	auth.recordSuccess(ip);
+	return Response.json(await auth.issueToken());
 }
 
 async function routeRequest(
@@ -174,7 +225,22 @@ if (import.meta.main) {
 	const host = process.env.HOST ?? "127.0.0.1";
 	const port = Number(process.env.PORT ?? 42049);
 	const distDir = new URL("../../dist", import.meta.url).pathname;
-	const resolvedOpts = await initServerOptions({ host, port, distDir });
+	const noAuth = process.env.WEBGUI_NO_AUTH === "1";
+	let auth: AuthStore | undefined;
+	if (noAuth) {
+		console.warn(
+			"WARNING: WEBGUI_NO_AUTH=1, login is DISABLED. Anyone who can reach this server can run commands as you.",
+		);
+	} else {
+		auth = await AuthStore.load(defaultAuthFile());
+		if (!auth.hasPassword) {
+			console.error(
+				`webgui: no password set (${auth.file}).\nSet one with: bun --cwd=packages/webgui run passwd\nOr start with WEBGUI_NO_AUTH=1 to run without login (not recommended).`,
+			);
+			process.exit(1);
+		}
+	}
+	const resolvedOpts = await initServerOptions({ host, port, distDir, auth, noAuth });
 	const server = createServer(resolvedOpts);
 	console.log(`webgui server listening on http://${server.hostname}:${server.port}`);
 }

@@ -8,7 +8,6 @@ Finished work lives in HISTORY.md
 ### arch
 - protocol revisions (HTTP vs QUIC?)
 - host should talk like omp2 controller: keep detached host, publish snapshot + patch stream, version handshake, owner-only socket / mTLS. shell, webgui, tui become thin views. fixes no-login + stale transcript cache class of bugs (omp2 ADR 0005, `git show upstream/omp2:docs/adr/0005-controller-actor-separation.md`)
-- security design: webgui has no login; Tailscale is the only gate, and anyone who loads the page can drive agents. Blocks the parked ptyZZZ terminal (`cheisms/webgui-terminal-ptyzzz.md`).
 - session host system design: cloud (AWS) hosts next
 - change default shell, add REPLs?
 - omem mode more stuff
@@ -16,6 +15,9 @@ Finished work lives in HISTORY.md
 - https://diffs.com/words
 
 ### ux
+
+#### call mode
+- how do we do a 1-on-1 call mode with the agent? with otis and wren you have something that can go back and forth with command mode but you always have to say send and it is awkward. A call mode listens and can engage properly but in grok bot and muse it always interrupts, the voice models are very annoying and lack intelligence. There is a disconnect between the voice model and the actual main agent.
 
 #### this is all "new UX"
 - https://webdev.teknium.io/ idk but make it nice

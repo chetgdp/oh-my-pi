@@ -1642,3 +1642,13 @@ TUI focus-agent parity: a subagent's session renders in the main transcript view
 - Stop is a 22px power icon bottom-right that arms to a red "Stop?" (same two-tap, 4s disarm), with a 44px hit area. Unread is a matching 22px red squircle top-right.
 - Current card is marked by background only; the black left bar is removed. Clear mode gets the same glass as `cc-tile`.
 - Kind tags on live cards are full pills (uppercase, no border), with the text box trimmed to cap height so the space above and below the letters is equal.
+
+## 2026-12-08: Password login
+
+- The daemon has a login. One password per daemon, set with `bun --cwd=packages/webgui run passwd` and stored as an argon2id hash in `~/.omp/webgui/auth.json` (mode 0600). No minimum length; empty is rejected. `--revoke-all` logs out every device; setting a new password does too.
+- `POST /api/login` returns a 32-byte session key (base64url), valid 30 days and extended on use; the server keeps only its SHA-384. `POST /api/logout` revokes it. Failed logins per IP are delayed exponentially (429 with `Retry-After`).
+- Every `/api/*` and `/ws/*` route needs the key except `/api/login`; the page files and `/healthz` stay public. API calls send `Authorization: Bearer`; WebSockets send it as the `omp-auth.<key>` subprotocol and the server selects only `omp-webgui`, so the key is never echoed. Bearer keys, not cookies, because each machine's `*.ts.net` host is a separate site and Safari blocks third-party cookies.
+- The server will not start without a password unless launched with `WEBGUI_NO_AUTH=1`. `WEBGUI_AUTH_FILE` overrides the file location. Password changes apply without a restart.
+- Client keeps one key per server in localStorage `webgui.auth`. A 401 opens a login sheet naming that server; the servers panel has log in / log out per server.
+- Mounted apps' `/api/<name>/*` routes are gated too; maska's client does not send the key, so its API calls get 401.
+- Tests: `test/auth-server.test.ts`, `test/auth-client.test.ts`, `test/login-prompt.test.tsx`; existing server tests log in through `test/auth-fixture.ts`.

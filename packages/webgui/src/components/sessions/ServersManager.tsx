@@ -1,16 +1,17 @@
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
-import { Trash2 } from "lucide-react";
+import { LogIn, LogOut, Trash2 } from "lucide-react";
 import type { ServerOperator, ServerEntry, ServerStatus } from "../../lib/servers";
 import { LOCAL_SERVER_ID } from "../../lib/servers";
 
-/** Add by URL, rename, remove. `local` (this page's origin) is fixed. */
+/** Add by URL, rename, remove, log in/out. `local` (this page's origin) is fixed. */
 export function ServersManager(props: {
 	servers: ServerOperator;
 	list: readonly ServerEntry[];
 	status: ReadonlyMap<string, ServerStatus>;
 }): ReactNode {
 	const { servers, list, status } = props;
+	useSyncExternalStore(servers.auth.subscribe, servers.auth.version);
 	const [url, setUrl] = useState("");
 	const [name, setName] = useState("");
 	const [error, setError] = useState<string | null>(null);
@@ -65,6 +66,27 @@ export function ServersManager(props: {
 									<Trash2 size={17} aria-hidden="true" />
 								</button>
 							</>
+						)}
+						{servers.auth.token(s.url) ? (
+							<button
+								type="button"
+								className="ses-trash-btn"
+								onClick={() => void servers.auth.logout(s.url)}
+								aria-label={`Log out of ${s.name}`}
+								title={`Log out of ${s.name}`}
+							>
+								<LogOut size={17} aria-hidden="true" />
+							</button>
+						) : (
+							<button
+								type="button"
+								className="ses-trash-btn"
+								onClick={() => servers.auth.requireAuth(s.url)}
+								aria-label={`Log in to ${s.name}`}
+								title={`Log in to ${s.name}`}
+							>
+								<LogIn size={17} aria-hidden="true" />
+							</button>
 						)}
 					</li>
 				))}

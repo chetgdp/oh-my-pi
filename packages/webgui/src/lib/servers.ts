@@ -8,6 +8,8 @@
  */
 
 import type { LiveSessionEntry } from "../server/live";
+import type { AuthStore } from "./auth";
+import { createAuthStore } from "./auth";
 import type { FetchLike, SessionListApi } from "./sessions-api";
 import { createSessionsApi } from "./sessions-api";
 
@@ -166,7 +168,9 @@ export interface ServerOperatorOptions {
 	/** Page origin; names the implicit `local` entry. */
 	origin: string;
 	fetchImpl?: FetchLike;
-	/** Test seam; defaults to `createSessionsApi`. */
+	/** Session keys; defaults to one backed by `storage`. */
+	auth?: AuthStore;
+	/** Test seam; defaults to `createSessionsApi` with the server's bearer. */
 	createApi?: (baseUrl: string) => SessionListApi;
 }
 
@@ -182,6 +186,8 @@ export interface ServerOperator {
 	/** `""` for `local`, else the server origin. */
 	baseUrl(id: string): string | null;
 	wsUrl(ref: SessionRef): string | null;
+	/** Session keys for every server; `baseUrl(id)` is its key argument. */
+	readonly auth: AuthStore;
 	poll(signal?: AbortSignal): Promise<ServerLiveState[]>;
 }
 
@@ -195,7 +201,8 @@ function randomId(): string {
 
 export function createServerOperator(opts: ServerOperatorOptions): ServerOperator {
 	const { storage, origin } = opts;
-	const createApi = opts.createApi ?? ((base: string) => createSessionsApi(base, opts.fetchImpl));
+	const auth = opts.auth ?? createAuthStore({ storage, origin, fetchImpl: opts.fetchImpl });
+	const createApi = opts.createApi ?? ((base: string) => createSessionsApi(base, auth.fetcherFor(base)));
 	let localName: string;
 	try {
 		localName = new URL(origin).hostname || "local";
@@ -217,6 +224,7 @@ export function createServerOperator(opts: ServerOperatorOptions): ServerOperato
 
 	const op: ServerOperator = {
 		list: () => all,
+		auth,
 		get: id => all.find(s => s.id === id),
 		subscribe(listener) {
 			listeners.add(listener);

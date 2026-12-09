@@ -1,6 +1,7 @@
 import * as net from "node:net";
 import * as zlib from "node:zlib";
 import type { Server, WebSocketHandler } from "bun";
+import { WS_PROTOCOL } from "./auth";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -145,7 +146,12 @@ export async function upgradeRelay(
 	};
 	if (commands && COMMANDS_HASH_RE.test(commands)) data.commandsHash = commands;
 	if (url.searchParams.get("z") === "deflate-raw") data.compress = true;
-	const ok = server.upgrade(req, { data });
+	// Select only the fixed protocol: Bun would otherwise echo nothing and the browser would abort,
+	// and echoing the offered list would put the session key in the response.
+	const offered = req.headers.get("sec-websocket-protocol");
+	const ok = offered?.split(",").some(p => p.trim() === WS_PROTOCOL)
+		? server.upgrade(req, { data, headers: { "Sec-WebSocket-Protocol": WS_PROTOCOL } })
+		: server.upgrade(req, { data });
 	if (!ok) {
 		return new Response("upgrade failed", { status: 500 });
 	}

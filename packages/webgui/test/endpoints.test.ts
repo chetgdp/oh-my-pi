@@ -14,6 +14,8 @@ import {
 	type RpcHostPublication,
 } from "@oh-my-pi/pi-coding-agent/modes/rpc/rpc-registry";
 import { writeFakeOmp } from "./fake-omp";
+import { authFixture } from "./auth-fixture";
+import type { AuthStore } from "../src/server/auth";
 
 // ---------------------------------------------------------------------------
 // Temp dirs
@@ -186,13 +188,19 @@ const fakeOmp = writeFakeOmp(path.join(tmpBase, "bin"), { stdout: `${JSON.string
 
 let server: Server<RelayData>;
 let baseUrl: string;
+let auth: AuthStore;
+let token: string;
+let bearer: { authorization: string };
+const wsAuth = (): string => `omp-webgui, omp-auth.${token}`;
 
 beforeAll(async () => {
 	await startFakeSocket();
 	publishLiveEntry();
 	writeDeadPidEntry();
+	({ auth, token, bearer } = await authFixture(tmpBase));
 
 	server = createServer({
+		auth,
 		host: "127.0.0.1",
 		port: 0,
 		distDir,
@@ -205,6 +213,7 @@ beforeAll(async () => {
 
 async function withServer(extra: { ompBin: string }, fn: (url: string) => Promise<void>): Promise<void> {
 	const other = createServer({
+		auth,
 		host: "127.0.0.1",
 		port: 0,
 		distDir,
@@ -256,7 +265,7 @@ function waitFor(condition: () => boolean, timeoutMs: number): Promise<void> {
 describe("endpoints", () => {
 	describe("GET /api/live", () => {
 		it("returns the live entry without token or endpoint, excludes dead pid", async () => {
-			const res = await fetch(`${baseUrl}/api/live`);
+			const res = await fetch(`${baseUrl}/api/live`, { headers: bearer });
 			expect(res.status).toBe(200);
 			const body = (await res.json()) as Record<string, unknown>[];
 			expect(body.length).toBe(1);
@@ -270,7 +279,7 @@ describe("endpoints", () => {
 
 	describe("GET /api/past", () => {
 		it("lists fixture sessions", async () => {
-			const res = await fetch(`${baseUrl}/api/past?all=true`);
+			const res = await fetch(`${baseUrl}/api/past?all=true`, { headers: bearer });
 			expect(res.status).toBe(200);
 			const body = (await res.json()) as { id: string }[];
 			expect(body.length).toBeGreaterThanOrEqual(3);
@@ -281,13 +290,13 @@ describe("endpoints", () => {
 		});
 
 		it("serves gzip over HTTP and answers 304 for a matching ETag", async () => {
-			const res = await fetch(`${baseUrl}/api/past?all=true`, { headers: { "accept-encoding": "gzip" } });
+			const res = await fetch(`${baseUrl}/api/past?all=true`, { headers: { ...bearer, "accept-encoding": "gzip" } });
 			expect(res.status).toBe(200);
 			expect(res.headers.get("vary")).toBe("Accept-Encoding");
 			const body = (await res.json()) as { id: string }[];
 			expect(body.map(s => s.id)).toContain("sess-001");
 			const etag = res.headers.get("etag")!;
-			const again = await fetch(`${baseUrl}/api/past?all=true`, { headers: { "if-none-match": etag } });
+			const again = await fetch(`${baseUrl}/api/past?all=true`, { headers: { ...bearer, "if-none-match": etag } });
 			expect(again.status).toBe(304);
 		});
 	});
@@ -295,14 +304,14 @@ describe("endpoints", () => {
 	describe("GET /api/past/:id", () => {
 		it("returns preview for known session", async () => {
 			const encoded = encodeURIComponent(SESSION_3_PATH);
-			const res = await fetch(`${baseUrl}/api/past/${encoded}`);
+			const res = await fetch(`${baseUrl}/api/past/${encoded}`, { headers: bearer });
 			expect(res.status).toBe(200);
 			const body = (await res.json()) as Record<string, unknown>;
 			expect(body.id).toBe("sess-003");
 		});
 
 		it("returns 404 for unknown session", async () => {
-			const res = await fetch(`${baseUrl}/api/past/nonexistent`);
+			const res = await fetch(`${baseUrl}/api/past/nonexistent`, { headers: bearer });
 			expect(res.status).toBe(404);
 		});
 	});
@@ -310,27 +319,27 @@ describe("endpoints", () => {
 	describe("DELETE /api/past/:id", () => {
 		it("rejects traversal-shaped and invalid session ids with 400", async () => {
 			// Client file path with extension (rejected with 400 because only session ID is accepted)
-			const resExt = await fetch(`${baseUrl}/api/past/sess-001.jsonl`, { method: "DELETE" });
+			const resExt = await fetch(`${baseUrl}/api/past/sess-001.jsonl`, { headers: bearer, method: "DELETE" });
 			expect(resExt.status).toBe(400);
 
 			// Invalid characters / traversal segments that stay in /api/past/
-			const resDotDot = await fetch(`${baseUrl}/api/past/sess..traversal`, { method: "DELETE" });
+			const resDotDot = await fetch(`${baseUrl}/api/past/sess..traversal`, { headers: bearer, method: "DELETE" });
 			expect(resDotDot.status).toBe(400);
 
-			const resSpecial = await fetch(`${baseUrl}/api/past/sess$bad@id`, { method: "DELETE" });
+			const resSpecial = await fetch(`${baseUrl}/api/past/sess$bad@id`, { headers: bearer, method: "DELETE" });
 			expect(resSpecial.status).toBe(400);
 
 			// Normalizing traversal attempts resolving outside /api/past return 404 / 400
-			const resEscape = await fetch(`${baseUrl}/api/past/%2e%2e%2fetc`, { method: "DELETE" });
+			const resEscape = await fetch(`${baseUrl}/api/past/%2e%2e%2fetc`, { headers: bearer, method: "DELETE" });
 			expect([400, 404]).toContain(resEscape.status);
 		});
 		it("returns 404 for unknown session id", async () => {
-			const res = await fetch(`${baseUrl}/api/past/unknown-session-12345`, { method: "DELETE" });
+			const res = await fetch(`${baseUrl}/api/past/unknown-session-12345`, { headers: bearer, method: "DELETE" });
 			expect(res.status).toBe(404);
 		});
 
 		it("returns 409 for active live session id", async () => {
-			const res = await fetch(`${baseUrl}/api/past/test-session`, { method: "DELETE" });
+			const res = await fetch(`${baseUrl}/api/past/test-session`, { headers: bearer, method: "DELETE" });
 			expect(res.status).toBe(409);
 			const body = (await res.json()) as { error: string };
 			expect(body.error).toContain("active");
@@ -355,7 +364,7 @@ describe("endpoints", () => {
 				expect(fs.existsSync(delSessionPath)).toBe(true);
 				expect(fs.existsSync(delArtifactsDir)).toBe(true);
 
-				const res = await fetch(`${baseUrl}/api/past/sess-del`, { method: "DELETE" });
+				const res = await fetch(`${baseUrl}/api/past/sess-del`, { headers: bearer, method: "DELETE" });
 				expect(res.status).toBe(200);
 				const body = (await res.json()) as { success: boolean };
 				expect(body.success).toBe(true);
@@ -373,7 +382,7 @@ describe("endpoints", () => {
 		it("returns 400 for missing cwd", async () => {
 			const res = await fetch(`${baseUrl}/api/launch`, {
 				method: "POST",
-				headers: { "content-type": "application/json" },
+				headers: { ...bearer, "content-type": "application/json" },
 				body: JSON.stringify({}),
 			});
 			expect(res.status).toBe(400);
@@ -382,7 +391,7 @@ describe("endpoints", () => {
 		it("returns 400 for nonexistent cwd", async () => {
 			const res = await fetch(`${baseUrl}/api/launch`, {
 				method: "POST",
-				headers: { "content-type": "application/json" },
+				headers: { ...bearer, "content-type": "application/json" },
 				body: JSON.stringify({ cwd: "/nonexistent/path/xyz" }),
 			});
 			expect(res.status).toBe(400);
@@ -392,7 +401,7 @@ describe("endpoints", () => {
 			const before = fakeOmp.calls().length;
 			const res = await fetch(`${baseUrl}/api/launch`, {
 				method: "POST",
-				headers: { "content-type": "application/json" },
+				headers: { ...bearer, "content-type": "application/json" },
 				body: JSON.stringify({ cwd: os.tmpdir() }),
 			});
 			expect(res.status).toBe(200);
@@ -409,7 +418,7 @@ describe("endpoints", () => {
 			await withServer({ ompBin: failing.bin }, async url => {
 				const res = await fetch(`${url}/api/launch`, {
 					method: "POST",
-					headers: { "content-type": "application/json" },
+					headers: { ...bearer, "content-type": "application/json" },
 					body: JSON.stringify({ cwd: os.tmpdir() }),
 				});
 				expect(res.status).toBe(502);
@@ -421,7 +430,7 @@ describe("endpoints", () => {
 			await withServer({ ompBin: path.join(tmpBase, "no-such-omp") }, async url => {
 				const res = await fetch(`${url}/api/launch`, {
 					method: "POST",
-					headers: { "content-type": "application/json" },
+					headers: { ...bearer, "content-type": "application/json" },
 					body: JSON.stringify({ cwd: os.tmpdir() }),
 				});
 				expect(res.status).toBe(500);
@@ -434,6 +443,7 @@ describe("endpoints", () => {
 		it("returns 404 for unknown session", async () => {
 			const res = await fetch(`${baseUrl}/api/past/nonexistent/resume`, {
 				method: "POST",
+				headers: bearer,
 			});
 			expect(res.status).toBe(404);
 		});
@@ -442,6 +452,7 @@ describe("endpoints", () => {
 			const before = fakeOmp.calls().length;
 			const res = await fetch(`${baseUrl}/api/past/${encodeURIComponent(SESSION_1_PATH)}/resume`, {
 				method: "POST",
+				headers: bearer,
 			});
 			expect(res.status).toBe(200);
 			expect(await res.json()).toEqual({ instanceId: "launched-1", sessionId: "sess-new", reused: false });
@@ -457,7 +468,10 @@ describe("endpoints", () => {
 				"omp-fail-resume",
 			);
 			await withServer({ ompBin: failing.bin }, async url => {
-				const res = await fetch(`${url}/api/past/${encodeURIComponent(SESSION_1_PATH)}/resume`, { method: "POST" });
+				const res = await fetch(`${url}/api/past/${encodeURIComponent(SESSION_1_PATH)}/resume`, {
+					headers: bearer,
+					method: "POST",
+				});
 				expect(res.status).toBe(502);
 				expect(((await res.json()) as { error: string }).error).toContain("session locked");
 			});
@@ -468,13 +482,17 @@ describe("endpoints", () => {
 		it("returns 404 for unknown instance", async () => {
 			const res = await fetch(`${baseUrl}/api/live/nonexistent/shutdown`, {
 				method: "POST",
+				headers: bearer,
 			});
 			expect(res.status).toBe(404);
 		});
 
 		it("returns 204 for known instance", async () => {
 			receivedCommands.length = 0;
-			const res = await fetch(`${baseUrl}/api/live/${publication.entry.instanceId}/shutdown`, { method: "POST" });
+			const res = await fetch(`${baseUrl}/api/live/${publication.entry.instanceId}/shutdown`, {
+				headers: bearer,
+				method: "POST",
+			});
 			expect(res.status).toBe(204);
 			expect(receivedCommands).toContain("shutdown");
 		});
@@ -483,6 +501,7 @@ describe("endpoints", () => {
 		it("returns 404 for unknown instance", async () => {
 			const res = await fetch(`${baseUrl}/api/live/nonexistent/export`, {
 				method: "POST",
+				headers: bearer,
 			});
 			expect(res.status).toBe(404);
 		});
@@ -491,7 +510,7 @@ describe("endpoints", () => {
 			receivedCommands.length = 0;
 			const res = await fetch(`${baseUrl}/api/live/${publication.entry.instanceId}/export`, {
 				method: "POST",
-				headers: { "content-type": "application/json" },
+				headers: { ...bearer, "content-type": "application/json" },
 				body: JSON.stringify({ agentId: "scout-1" }),
 			});
 			expect(res.status).toBe(200);
@@ -513,6 +532,7 @@ describe("endpoints", () => {
 					Connection: "Upgrade",
 					"Sec-WebSocket-Key": "dGhlIHNhbXBsZSBub25jZQ==",
 					"Sec-WebSocket-Version": "13",
+					"Sec-WebSocket-Protocol": wsAuth(),
 				},
 			});
 			expect(res.status).toBe(404);
@@ -545,13 +565,14 @@ describe("endpoints", () => {
 					Connection: "Upgrade",
 					"Sec-WebSocket-Key": "dGhlIHNhbXBsZSBub25jZQ==",
 					"Sec-WebSocket-Version": "13",
+					"Sec-WebSocket-Protocol": wsAuth(),
 				},
 			});
 			expect(res.status).toBe(404);
 		});
 		it("receives ready frame and echoes data", async () => {
 			const wsUrl = `ws://${server.hostname}:${server.port}/ws/${publication.entry.instanceId}`;
-			const ws = new WebSocket(wsUrl);
+			const ws = new WebSocket(wsUrl, ["omp-webgui", `omp-auth.${token}`]);
 			const messages: string[] = [];
 
 			const { promise: opened, resolve: onOpen } = Promise.withResolvers<void>();
@@ -585,6 +606,7 @@ describe("endpoints", () => {
 					Upgrade: "websocket",
 					Connection: "Upgrade",
 					"Sec-WebSocket-Version": "13",
+					"Sec-WebSocket-Protocol": wsAuth(),
 					"Sec-WebSocket-Key": "dGhlIHNhbXBsZSBub25jZQ==",
 					"Sec-WebSocket-Extensions": "permessage-deflate; client_max_window_bits",
 				},
@@ -624,6 +646,7 @@ describe("endpoints", () => {
 		it("serves bundled HTML and API routes when WEBGUI_DEV=1", async () => {
 			process.env.WEBGUI_DEV = "1";
 			const devServer = createServer({
+				auth,
 				host: "127.0.0.1",
 				port: 0,
 				distDir,
@@ -639,7 +662,7 @@ describe("endpoints", () => {
 				expect(rootRes.status).toBe(200);
 				expect(rootRes.headers.get("content-type")).toContain("text/html");
 
-				const apiRes = await fetch(`${devUrl}/api/live`);
+				const apiRes = await fetch(`${devUrl}/api/live`, { headers: bearer });
 				expect(apiRes.status).toBe(200);
 				const body = (await apiRes.json()) as Record<string, unknown>[];
 				expect(body.length).toBeGreaterThanOrEqual(1);

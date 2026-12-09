@@ -51,6 +51,8 @@ export function SessionsScreen(props: {
 }): ReactNode {
 	const { servers, variant, currentInstanceId, currentSessionName, onAttach, onShutdown, collapseToggle } = props;
 	const serverList = useSyncExternalStore(servers.subscribe, servers.list);
+	// Login or logout changes what each server answers; reload rather than wait for the next poll.
+	const authVersion = useSyncExternalStore(servers.auth.subscribe, servers.auth.version);
 	const multi = serverList.length > 1;
 	const [states, setStates] = useState<ServerLiveState[]>([]);
 	const live = useMemo(() => {
@@ -208,8 +210,8 @@ export function SessionsScreen(props: {
 		[servers, variant],
 	);
 
-	// Initial load, reload on server list change and visibility, poll every 10s while visible.
-	// biome-ignore lint/correctness/useExhaustiveDependencies: serverList is an intentional reload key
+	// Initial load, reload on server list or auth change and visibility, poll every 10s while visible.
+	// biome-ignore lint/correctness/useExhaustiveDependencies: serverList and authVersion are intentional reload keys
 	useEffect(() => {
 		const ac = new AbortController();
 		abortRef.current = ac;
@@ -228,7 +230,7 @@ export function SessionsScreen(props: {
 			clearInterval(poll);
 			browserWindow.removeEventListener("visibilitychange", onVisChange);
 		};
-	}, [loadLive, serverList]);
+	}, [loadLive, serverList, authVersion]);
 
 	// Past titles come from session files, which change on rename too.
 	const seenNameRef = useRef(currentSessionName);

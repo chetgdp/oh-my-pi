@@ -35,7 +35,11 @@ export interface RpcSocketLike {
 export interface RpcWebClientOptions {
 	url: string;
 	/** Injection seam for tests -- returns a WebSocket-compatible object. */
-	createSocket?: (url: string) => RpcSocketLike;
+	createSocket?: (url: string, protocols: string[] | undefined) => RpcSocketLike;
+	/** WebSocket subprotocols, read on every (re)connect so a fresh session key applies. */
+	protocols?: () => string[];
+	/** The socket closed without ever opening (e.g. rejected with 401 before upgrade). */
+	onConnectFailure?: () => void;
 	/** When enabled, automatically reconnect on unexpected socket close. */
 	reconnect?: {
 		enabled: boolean;
@@ -469,7 +473,10 @@ export class RpcWebClient {
 			params.length > 0
 				? `${this.#opts.url}${this.#opts.url.includes("?") ? "&" : "?"}${params.join("&")}`
 				: this.#opts.url;
-		const ws: RpcSocketLike = this.#opts.createSocket ? this.#opts.createSocket(url) : new WebSocket(url);
+		const protocols = this.#opts.protocols?.();
+		const ws: RpcSocketLike = this.#opts.createSocket
+			? this.#opts.createSocket(url, protocols)
+			: new WebSocket(url, protocols);
 		if (compressed) ws.binaryType = "arraybuffer";
 
 		this.#suspended = false;
@@ -478,7 +485,11 @@ export class RpcWebClient {
 		this.#frameDecoder = new BrowserFrameDecoder();
 
 		let readyReceived = false;
+		let opened = false;
 		let inflater: StreamInflater | undefined;
+		ws.addEventListener("open", () => {
+			opened = true;
+		});
 
 		const handleText = (text: string): void => {
 			if (this.#ws !== ws) return;
@@ -567,6 +578,7 @@ export class RpcWebClient {
 
 		ws.addEventListener("close", () => {
 			inflater?.close();
+			if (this.#ws === ws && !opened && this.#state !== "incompatible") this.#opts.onConnectFailure?.();
 			if (this.#state === "incompatible" || this.#ws !== ws) return;
 			if (!readyReceived) {
 				if (this.#opts.reconnect?.enabled) {

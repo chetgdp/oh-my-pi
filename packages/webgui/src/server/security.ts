@@ -49,7 +49,7 @@ export function preflightResponse(req: Request): Response {
 		headers: {
 			...corsHeaders(req),
 			"Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-			"Access-Control-Allow-Headers": "content-type",
+			"Access-Control-Allow-Headers": "content-type, authorization",
 			"Access-Control-Max-Age": "600",
 		},
 	});

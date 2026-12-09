@@ -5,6 +5,7 @@
  * Direct3D 11 / FXC). `?v=` picks variants: comma-separated, each a
  * `+`-joined list of patch names (e.g. `?v=shipped,lod,lod+single`).
  */
+import { createAuthStore } from "../lib/auth";
 import { browserDocument, browserWindow } from "../lib/dom";
 import type { GL2, GLHandle, SplashCanvas } from "./gl";
 import RAW_FS from "./glsl/main.frag" with { type: "text" };
@@ -250,9 +251,13 @@ async function dumpTranslated(specs: string[], head: string[], out: { textConten
 	send.style.cssText = "display:block;margin:8px 12px;font:13px ui-monospace,monospace";
 	send.onclick = async () => {
 		const results: string[] = [];
+		const authedFetch = createAuthStore({
+			storage: browserWindow.localStorage ?? null,
+			origin: browserWindow.location.origin,
+		}).fetcherFor("");
 		for (const [spec, blob] of blobs) {
 			try {
-				const res = await fetch(`/api/shader-dump?name=${encodeURIComponent(spec)}`, {
+				const res = await authedFetch(`/api/shader-dump?name=${encodeURIComponent(spec)}`, {
 					method: "POST",
 					body: blob,
 				});
