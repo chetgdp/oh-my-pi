@@ -795,6 +795,11 @@ export function App(): ReactNode {
 	const [ccView, setCcView] = useState<ControlCenterView>("home");
 	const closeCc = useCallback(() => setCcOpen(false), []);
 	const toggleCc = useCallback(() => setCcOpen(v => !v), []);
+	// The pane belongs to the transcript it was opened over, so leaving that transcript closes it.
+	useEffect(() => {
+		setCcOpen(false);
+		setCcView("home");
+	}, [instanceId, route.kind]);
 	const [call, setCall] = useState<CallSession | null>(null);
 	const toggleCall = useCallback((): void => {
 		if (call) {
