@@ -7,6 +7,56 @@ import { notify } from "../../lib/notify";
 import { shortCwd } from "../../lib/session-groups";
 import { Check } from "lucide-react";
 
+/** Overlay names on the server behind `api`; empty while loading, on error, or when `api` is null. */
+export function useOverlays(api: SessionListApi | null): readonly string[] {
+	const [overlays, setOverlays] = useState<readonly string[]>([]);
+	useEffect(() => {
+		setOverlays([]);
+		if (!api) return;
+		const ac = new AbortController();
+		api.listOverlays(ac.signal).then(
+			list => {
+				if (!ac.signal.aborted) setOverlays(list);
+			},
+			() => {},
+		);
+		return () => ac.abort();
+	}, [api]);
+	return overlays;
+}
+
+/** `null` is the default config. Renders nothing when the server has no overlays. */
+export function ConfigChooser(props: {
+	overlays: readonly string[];
+	value: string | null;
+	onChange(value: string | null): void;
+	disabled?: boolean;
+	label?: string;
+}): ReactNode {
+	const { overlays, value, onChange, disabled } = props;
+	if (overlays.length === 0) return null;
+	const options: (string | null)[] = [null, ...overlays];
+	return (
+		<>
+			<div className="cc-lbl">{props.label ?? "Config"}</div>
+			<div className="cc-seg ses-mode-seg ses-config-seg" role="group" aria-label="Config overlay">
+				{options.map(o => (
+					<button
+						key={o ?? ""}
+						type="button"
+						className={o === value ? "cc-on" : ""}
+						aria-pressed={o === value}
+						onClick={() => onChange(o)}
+						disabled={disabled}
+					>
+						{o ?? "default"}
+					</button>
+				))}
+			</div>
+		</>
+	);
+}
+
 export function NewSession(props: {
 	api: SessionListApi;
 	recentCwds: readonly string[];
@@ -16,6 +66,10 @@ export function NewSession(props: {
 	const [cwd, setCwd] = useState("");
 	const [pending, setPending] = useState(false);
 	const [omem, setOmem] = useState(false);
+	const overlays = useOverlays(api);
+	const [config, setConfig] = useState<string | null>(null);
+	// A choice the current server lacks falls back to default.
+	const effectiveConfig = config !== null && overlays.includes(config) ? config : null;
 	const [error, setError] = useState<string | null>(null);
 	const abortRef = useRef<AbortController | null>(null);
 	// null = list closed. Typing opens it, because phone keyboards have no Tab.
@@ -107,7 +161,11 @@ export function NewSession(props: {
 		setError(null);
 
 		try {
-			const result = await api.launch(trimmed, { omem, signal: ac.signal });
+			const result = await api.launch(trimmed, {
+				omem,
+				...(effectiveConfig ? { config: effectiveConfig } : {}),
+				signal: ac.signal,
+			});
 			if (ac.signal.aborted) return;
 
 			setPending(false);
@@ -119,7 +177,7 @@ export function NewSession(props: {
 			setError(message);
 			notify("error", message);
 		}
-	}, [api, cwd, omem, pending, onAttach]);
+	}, [api, cwd, omem, effectiveConfig, pending, onAttach]);
 
 	const current = cwd.trim();
 	const needleLength = cwd.length - cwd.lastIndexOf("/") - 1;
@@ -226,6 +284,7 @@ export function NewSession(props: {
 					omem
 				</button>
 			</div>
+			<ConfigChooser overlays={overlays} value={effectiveConfig} onChange={setConfig} disabled={pending} />
 			<button type="button" className="ses-start-btn" onClick={handleStart} disabled={pending || !cwd.trim()}>
 				{pending ? "Starting..." : "Start"}
 			</button>

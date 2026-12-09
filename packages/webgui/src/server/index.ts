@@ -116,7 +116,11 @@ async function routeRequest(
 		return (await handleShaderDumpRequest(req, url)) ?? new Response("not found", { status: 404 });
 	}
 
-	if (pathname === "/api/launch" || (pathname.startsWith("/api/past/") && pathname.endsWith("/resume"))) {
+	if (
+		pathname === "/api/launch" ||
+		pathname === "/api/overlays" ||
+		(pathname.startsWith("/api/past/") && pathname.endsWith("/resume"))
+	) {
 		return (await handleLaunchRequest(req, url, opts)) ?? new Response("not found", { status: 404 });
 	}
 

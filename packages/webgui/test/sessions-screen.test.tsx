@@ -60,6 +60,7 @@ function fakeApi(
 		resume: async () => ({ instanceId: "i", sessionId: "s", reused: false }),
 		shutdown: async () => {},
 		deletePast: async () => {},
+		listOverlays: async () => [],
 		listDirs: async () => [],
 		complete: async () => null,
 	};
@@ -276,6 +277,7 @@ describe("SessionsScreen error and unreachable state", () => {
 			resume: async () => ({ instanceId: "i", sessionId: "s", reused: false }),
 			shutdown: async () => {},
 			deletePast: async () => {},
+			listOverlays: async () => [],
 			listDirs: async () => [],
 			complete: async () => null,
 		};

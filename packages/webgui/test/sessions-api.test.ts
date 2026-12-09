@@ -91,6 +91,26 @@ describe("createSessionsApi", () => {
 		expect(calls[0].method).toBe("POST");
 	});
 
+	it("sends config in launch and resume bodies only when set", async () => {
+		const { fetch: f, calls } = fakeFetch(200, { instanceId: "i1", sessionId: "s1", reused: false });
+		const api = createSessionsApi("http://localhost:8081", f);
+		await api.launch("/p", { config: "work" });
+		await api.launch("/p", { omem: true });
+		await api.resume("sess-1", { config: "work" });
+		await api.resume("sess-1");
+		expect(JSON.parse(calls[0].body!)).toEqual({ cwd: "/p", config: "work" });
+		expect(JSON.parse(calls[1].body!)).toEqual({ cwd: "/p", omem: true });
+		expect(JSON.parse(calls[2].body!)).toEqual({ config: "work" });
+		expect(calls[3].body).toBeNull();
+	});
+
+	it("listOverlays unwraps GET /api/overlays", async () => {
+		const { fetch: f, calls } = fakeFetch(200, { overlays: ["a", "b"] });
+		const api = createSessionsApi("http://localhost:8081", f);
+		expect(await api.listOverlays()).toEqual(["a", "b"]);
+		expect(calls[0].url).toBe("http://localhost:8081/api/overlays");
+	});
+
 	it("shutdown hits POST /api/live/:instanceId/shutdown", async () => {
 		const { fetch: f, calls } = fakeFetch(204, "");
 		const api = createSessionsApi("http://localhost:8081", f);

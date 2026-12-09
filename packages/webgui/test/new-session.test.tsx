@@ -27,6 +27,7 @@ function fakeApi(calls: string[]): SessionListApi {
 		resume: unused,
 		shutdown: unused,
 		deletePast: unused,
+		listOverlays: async () => [],
 		listDirs: async prefix => {
 			calls.push(prefix);
 			return TREE[prefix] ?? [];

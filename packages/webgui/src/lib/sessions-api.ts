@@ -16,8 +16,10 @@ export interface SessionListApi {
 	listLive(signal?: AbortSignal): Promise<LiveSessionEntry[]>;
 	/** One page of past sessions: a `days` window ending at `before`, or every match for `q`. */
 	listPastPage(opts: { days?: number; before?: number; q?: string; signal?: AbortSignal }): Promise<PastSessionPage>;
-	launch(cwd: string, opts?: { omem?: boolean; signal?: AbortSignal }): Promise<LaunchedSession>;
-	resume(id: string, signal?: AbortSignal): Promise<LaunchedSession>;
+	/** Config overlay names on the server; pass one as `config` to launch or resume. */
+	listOverlays(signal?: AbortSignal): Promise<string[]>;
+	launch(cwd: string, opts?: { omem?: boolean; config?: string; signal?: AbortSignal }): Promise<LaunchedSession>;
+	resume(id: string, opts?: { config?: string; signal?: AbortSignal }): Promise<LaunchedSession>;
 	shutdown(instanceId: string, signal?: AbortSignal): Promise<void>;
 	deletePast(id: string, signal?: AbortSignal): Promise<void>;
 	listDirs(prefix: string, signal?: AbortSignal): Promise<DirCompletion[]>;
@@ -95,13 +97,22 @@ export function createSessionsApi(baseUrl: string, fetchImpl: FetchLike = fetch)
 			return checkedJson<PastSessionPage>(res);
 		},
 
+		async listOverlays(signal) {
+			const res = await request(`${baseUrl}/api/overlays`, { signal });
+			return (await checkedJson<{ overlays: string[] }>(res)).overlays;
+		},
+
 		async launch(cwd, opts) {
 			const res = await request(
 				`${baseUrl}/api/launch`,
 				{
 					method: "POST",
 					headers: { "Content-Type": "application/json" },
-					body: JSON.stringify(opts?.omem ? { cwd, omem: true } : { cwd }),
+					body: JSON.stringify({
+						cwd,
+						...(opts?.omem ? { omem: true } : {}),
+						...(opts?.config ? { config: opts.config } : {}),
+					}),
 					signal: opts?.signal,
 				},
 				LAUNCH_TIMEOUT_MS,
@@ -109,12 +120,16 @@ export function createSessionsApi(baseUrl: string, fetchImpl: FetchLike = fetch)
 			return checkedJson(res);
 		},
 
-		async resume(id, signal) {
-			const res = await request(
-				`${baseUrl}/api/past/${encodeURIComponent(id)}/resume`,
-				{ method: "POST", signal },
-				LAUNCH_TIMEOUT_MS,
-			);
+		async resume(id, opts) {
+			const init: RequestInit = opts?.config
+				? {
+						method: "POST",
+						headers: { "Content-Type": "application/json" },
+						body: JSON.stringify({ config: opts.config }),
+						signal: opts.signal,
+					}
+				: { method: "POST", signal: opts?.signal };
+			const res = await request(`${baseUrl}/api/past/${encodeURIComponent(id)}/resume`, init, LAUNCH_TIMEOUT_MS);
 			return checkedJson(res);
 		},
 

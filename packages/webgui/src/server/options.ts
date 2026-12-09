@@ -6,6 +6,8 @@ export interface DaemonOptions {
 	sessionsDir?: string;
 	/** omp binary for `omp host start`; defaults to env WEBGUI_OMP_BIN, then `omp` on PATH. */
 	ompBin?: string;
+	/** omp agent dir holding `overlays/`; defaults to `getAgentDir()`. */
+	agentDir?: string;
 	appsConfigFile?: string;
 	mounts?: Map<string, MountedApp>;
 	allowedHosts?: string[];

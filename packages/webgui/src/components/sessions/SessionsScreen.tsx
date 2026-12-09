@@ -10,7 +10,7 @@ import { computeUnread, markSeen } from "../../lib/unread";
 import { LOCAL_SERVER_ID, mergeLive, sessionKey } from "../../lib/servers";
 import type { KeyedLiveEntry, ServerLiveState, ServerOperator, ServerStatus } from "../../lib/servers";
 import { LiveSessionRow, liveSessionName, PastSessionRow } from "./SessionRow";
-import { NewSession } from "./NewSession";
+import { ConfigChooser, NewSession, useOverlays } from "./NewSession";
 import { ServerPicker, ServersManager } from "./ServersManager";
 import { RailTile } from "../rail/RailTile";
 import "./sessions.css";
@@ -105,6 +105,10 @@ export function SessionsScreen(props: {
 	// A removed server falls back to `local` for launch and resume.
 	const effectivePastId = serverList.some(s => s.id === pastServerId) ? pastServerId : LOCAL_SERVER_ID;
 	const effectiveLaunchId = serverList.some(s => s.id === launchServerId) ? launchServerId : LOCAL_SERVER_ID;
+	const pastOverlays = useOverlays(pastOpen ? servers.apiFor(effectivePastId) : null);
+	const [resumeConfig, setResumeConfig] = useState<string | null>(null);
+	// A choice the selected server lacks falls back to default.
+	const effectiveResumeConfig = resumeConfig !== null && pastOverlays.includes(resumeConfig) ? resumeConfig : null;
 
 	// Without `before` this replaces the view with a fresh first page; with it, appends the next page.
 	const loadPastPage = useCallback(
@@ -261,7 +265,9 @@ export function SessionsScreen(props: {
 		async (serverId: string, id: string) => {
 			setResumingId(id);
 			try {
-				const result = await servers.apiFor(serverId).resume(id);
+				const result = await servers
+					.apiFor(serverId)
+					.resume(id, effectiveResumeConfig ? { config: effectiveResumeConfig } : undefined);
 				setResumingId(null);
 				onAttach(sessionKey({ serverId, instanceId: result.instanceId }));
 			} catch (err: unknown) {
@@ -269,7 +275,7 @@ export function SessionsScreen(props: {
 				notify("error", err instanceof Error ? err.message : String(err));
 			}
 		},
-		[servers, onAttach],
+		[servers, onAttach, effectiveResumeConfig],
 	);
 	const handleDeletePast = useCallback(
 		async (serverId: string, id: string) => {
@@ -553,6 +559,13 @@ export function SessionsScreen(props: {
 							}}
 						/>
 					)}
+					<ConfigChooser
+						label="Resume with config"
+						overlays={pastOverlays}
+						value={effectiveResumeConfig}
+						onChange={setResumeConfig}
+						disabled={resumingId !== null}
+					/>
 					<div className="ses-past-searchbar">
 						<input
 							type="search"

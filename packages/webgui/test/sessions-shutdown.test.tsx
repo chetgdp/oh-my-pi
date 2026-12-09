@@ -37,6 +37,7 @@ function fakeApi(shutdown: (id: string) => Promise<void>): SessionListApi {
 		},
 		shutdown,
 		deletePast: async () => {},
+		listOverlays: async () => [],
 		listDirs: async () => [],
 		complete: async () => null,
 	};

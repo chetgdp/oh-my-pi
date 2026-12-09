@@ -1,7 +1,8 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 
-import { $which } from "@oh-my-pi/pi-utils";
+import { listConfigOverlays, resolveConfigOverlay } from "@oh-my-pi/pi-coding-agent/config/overlays";
+import { $which, getAgentDir } from "@oh-my-pi/pi-utils";
 
 import { invalidatePastSessions, loadPastSessionPreview } from "./past";
 import { invalidateLiveSessions } from "./live";
@@ -91,12 +92,30 @@ async function runHostStart(opts: DaemonOptions, args: string[]): Promise<Launch
 }
 
 // ---------------------------------------------------------------------------
+// Config overlays
+// ---------------------------------------------------------------------------
+
+export function listOverlays(opts: DaemonOptions): string[] {
+	return listConfigOverlays(opts.agentDir ?? getAgentDir());
+}
+
+/** `--config` args for a bare overlay name; only listed names pass so a browser can never name a file. */
+function configArgs(opts: DaemonOptions, config: string | undefined): string[] {
+	if (config === undefined) return [];
+	const agentDir = opts.agentDir ?? getAgentDir();
+	if (!listConfigOverlays(agentDir).includes(config)) throw new LaunchError("unknown config overlay", 400);
+	const file = resolveConfigOverlay(config, agentDir, agentDir);
+	if (!file) throw new LaunchError("unknown config overlay", 400);
+	return ["--config", file];
+}
+
+// ---------------------------------------------------------------------------
 // Core functions
 // ---------------------------------------------------------------------------
 
 export async function launchSession(
 	opts: DaemonOptions,
-	body: { cwd: string; omem?: boolean; initialPrompt?: string; appendSystemPrompt?: string },
+	body: { cwd: string; omem?: boolean; config?: string; initialPrompt?: string; appendSystemPrompt?: string },
 ): Promise<LaunchResult> {
 	const { cwd } = body;
 	if (!path.isAbsolute(cwd)) {
@@ -111,21 +130,23 @@ export async function launchSession(
 		if (err instanceof LaunchError) throw err;
 		throw new LaunchError("cwd does not exist", 400);
 	}
-	const args = ["--cwd", cwd];
+	const args = ["--cwd", cwd, ...configArgs(opts, body.config)];
 	if (body.initialPrompt !== undefined) args.push("--prompt", body.initialPrompt);
 	if (body.appendSystemPrompt !== undefined) args.push("--append-system-prompt", body.appendSystemPrompt);
 	if (body.omem === true) args.push("--omem");
 	return runHostStart(opts, args);
 }
 
-export async function resumeSession(opts: DaemonOptions, id: string): Promise<LaunchResult> {
+/** A live host for the session is reused as-is; `config` only applies when a new host starts. */
+export async function resumeSession(opts: DaemonOptions, id: string, config?: string): Promise<LaunchResult> {
+	const extra = configArgs(opts, config);
 	const preview = await loadPastSessionPreview(id, {
 		sessionsDir: opts.sessionsDir,
 	});
 	if (!preview) {
 		throw new LaunchError("session not found", 404);
 	}
-	return runHostStart(opts, ["--resume", preview.path]);
+	return runHostStart(opts, ["--resume", preview.path, ...extra]);
 }
 
 // ---------------------------------------------------------------------------
@@ -141,9 +162,14 @@ export async function handleLaunchRequest(req: Request, url: URL, opts: DaemonOp
 			headers: { "content-type": "application/json" },
 		});
 
+	if (url.pathname === "/api/overlays") {
+		if (req.method !== "GET") return json({ error: "method not allowed" }, 405);
+		return json({ overlays: listOverlays(opts) }, 200);
+	}
+
 	// POST /api/launch
 	if (req.method === "POST" && url.pathname === "/api/launch") {
-		let body: { cwd: string; omem?: boolean };
+		let body: { cwd: string; omem?: boolean; config?: string };
 		try {
 			const raw: unknown = await req.json();
 			if (!raw || typeof raw !== "object" || typeof (raw as Record<string, unknown>).cwd !== "string") {
@@ -153,14 +179,18 @@ export async function handleLaunchRequest(req: Request, url: URL, opts: DaemonOp
 			if (omem !== undefined && typeof omem !== "boolean") {
 				return json({ error: "omem must be a boolean" }, 400);
 			}
-			body = raw as { cwd: string; omem?: boolean };
+			const config = (raw as Record<string, unknown>).config;
+			if (config !== undefined && typeof config !== "string") {
+				return json({ error: "config must be a string" }, 400);
+			}
+			body = raw as { cwd: string; omem?: boolean; config?: string };
 		} catch {
 			return json({ error: "invalid JSON" }, 400);
 		}
 		try {
-			// Only cwd and the omem toggle cross the HTTP boundary: prompt fields are app-side capabilities,
+			// Only cwd, the omem toggle and a listed overlay name cross the HTTP boundary: prompt fields are app-side capabilities,
 			// and an append prompt path from a browser could read any file into the session.
-			return json(await launchSession(opts, { cwd: body.cwd, omem: body.omem === true }), 200);
+			return json(await launchSession(opts, { cwd: body.cwd, omem: body.omem === true, config: body.config }), 200);
 		} catch (err) {
 			if (err instanceof LaunchError) {
 				return json({ error: err.message }, err.status);
@@ -173,8 +203,24 @@ export async function handleLaunchRequest(req: Request, url: URL, opts: DaemonOp
 	const resumeMatch = url.pathname.match(RESUME_PATTERN);
 	if (req.method === "POST" && resumeMatch) {
 		const id = decodeURIComponent(resumeMatch[1]);
+		let config: string | undefined;
+		const text = await req.text();
+		if (text.trim()) {
+			let raw: unknown;
+			try {
+				raw = JSON.parse(text);
+			} catch {
+				return json({ error: "invalid JSON" }, 400);
+			}
+			if (!raw || typeof raw !== "object") return json({ error: "invalid body" }, 400);
+			const value = (raw as Record<string, unknown>).config;
+			if (value !== undefined && typeof value !== "string") {
+				return json({ error: "config must be a string" }, 400);
+			}
+			config = value;
+		}
 		try {
-			return json(await resumeSession(opts, id), 200);
+			return json(await resumeSession(opts, id, config), 200);
 		} catch (err) {
 			if (err instanceof LaunchError) {
 				return json({ error: err.message }, err.status);

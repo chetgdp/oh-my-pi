@@ -42,6 +42,7 @@ function api(listLive: () => Promise<LiveSessionEntry[]>): SessionListApi {
 		resume: async () => ({ instanceId: "i", sessionId: "s", reused: false }),
 		shutdown: async () => {},
 		deletePast: async () => {},
+		listOverlays: async () => [],
 		listDirs: async () => [],
 		complete: async () => null,
 	};

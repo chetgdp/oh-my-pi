@@ -848,6 +848,11 @@ nav.ses-rail {
 	min-height: 44px;
 }
 
+/* Overlay lists can outgrow one row on a phone. */
+.ses-config-seg {
+	flex-wrap: wrap;
+}
+
 .ses-start-btn {
 	width: 100%;
 	min-height: 44px;
