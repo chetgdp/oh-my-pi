@@ -12,6 +12,24 @@ describe("voiceCallText", () => {
 		["bash absolute path", "bash", { command: "/opt/bin/wren pause" }, { command: "pause", text: null }],
 		["bash streaming partial", "bash", { command: 'wren say "half wri' }, { command: "say", text: "half wri" }],
 		[
+			"bash yell",
+			"bash",
+			{ command: '~/.local/bin/wren yell "stop and hear this"' },
+			{ command: "yell", text: "stop and hear this" },
+		],
+		[
+			"bash say instruct value is not spoken",
+			"bash",
+			{ command: 'wren say --instruct "cheerful" --temp 0.7 "done"' },
+			{ command: "say", text: "done" },
+		],
+		[
+			"chained yell then say",
+			"bash",
+			{ command: 'wren yell "first"; wren say "second"' },
+			{ command: "yell", text: "first second" },
+		],
+		[
 			"bash say options before text",
 			"bash",
 			{ command: 'wren say --channel webgui-wp1n941y --raw "Now on the Air."' },

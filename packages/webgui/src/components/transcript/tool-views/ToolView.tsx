@@ -11,7 +11,7 @@ import { resolveToolRenderer } from "./registry";
 import type { ToolJobHost, ToolJobView, ToolRenderHost, ToolRenderProps, ToolResultLike } from "./types";
 import { isRecord, replaceTabs, stripAnsi } from "./util";
 import { SpeakButton } from "../SpeakButton";
-import { voiceCallText } from "./voice";
+import { isSpokenCommand, voiceCallText } from "./voice";
 import "./tool-render.css";
 
 export interface ToolViewProps {
@@ -184,7 +184,7 @@ export function ToolView(props: ToolViewProps): ReactNode {
 	// Spoken text is meant to be read at a glance, so voice `say` cards open
 	// regardless of the global toggle; a tap still collapses them.
 	const voiceCall = voiceCallText(name, xdev?.args ?? args);
-	const voiceSay = voiceCall?.command === "say";
+	const voiceSay = voiceCall !== null && isSpokenCommand(voiceCall.command);
 	const base = voiceSay || (props.defaultOpen ?? renderer.defaultOpen ?? false);
 	const open = override !== null && override.base === base ? override.open : base;
 	const setOpen = (fn: (v: boolean) => boolean) => setOverride({ base, open: fn(open) });

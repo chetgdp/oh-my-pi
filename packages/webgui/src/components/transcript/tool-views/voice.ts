@@ -13,12 +13,18 @@ export interface VoiceCall {
 
 const WREN_COMMANDS: Record<string, true> = {
 	say: true,
+	yell: true,
 	stop: true,
 	pause: true,
 	resume: true,
 	status: true,
-	config: true,
+	speed: true,
 };
+
+/** `say` queues and `yell` cuts off current speech; both speak their text. */
+export function isSpokenCommand(command: string): boolean {
+	return command === "say" || command === "yell";
+}
 
 /** Optional leading `NAME=value` assignments, then the wren binary (bare, `~/`-relative, or absolute). */
 const WREN_CLI =
@@ -64,8 +70,14 @@ function shellWords(rest: string): string[] {
 	}
 }
 
-/** `wren say` options that take a value; the CLI joins the remaining positional words. */
-const SAY_VALUE_OPTIONS: Record<string, true> = { "--channel": true, "--host": true };
+/** `wren say`/`yell` options that take a value; the CLI joins the remaining positional words. */
+const SAY_VALUE_OPTIONS: Record<string, true> = {
+	"--channel": true,
+	"--host": true,
+	"--instruct": true,
+	"--instruct-reset": true,
+	"--temp": true,
+};
 
 function sayText(rest: string): string | null {
 	const words = shellWords(rest);
@@ -128,7 +140,7 @@ function bashSegmentCall(segment: string): VoiceCall | null {
 	const cli = WREN_CLI.exec(segment);
 	if (cli && WREN_COMMANDS[cli[1]!]) {
 		const command = cli[1]!;
-		return { command, text: command === "say" ? sayText(cli[2]!) : null };
+		return { command, text: isSpokenCommand(command) ? sayText(cli[2]!) : null };
 	}
 	if (CURL_SPEAK.test(segment)) {
 		const text = curlText(segment);
@@ -140,7 +152,7 @@ function bashSegmentCall(segment: string): VoiceCall | null {
 export function voiceCallText(toolName: string, args: Record<string, unknown>): VoiceCall | null {
 	if (toolName === "wren") {
 		const command = typeof args.command === "string" ? args.command : "say";
-		const text = command === "say" && typeof args.text === "string" ? args.text : null;
+		const text = isSpokenCommand(command) && typeof args.text === "string" ? args.text : null;
 		return { command, text };
 	}
 	if (toolName !== "bash" || typeof args.command !== "string") return null;
@@ -153,8 +165,8 @@ export function voiceCallText(toolName: string, args: Record<string, unknown>): 
 		calls.push(call);
 	}
 	if (calls.length === 0) return null;
-	const said = calls.filter(c => c.command === "say");
+	const said = calls.filter(c => isSpokenCommand(c.command));
 	if (said.length === 0) return calls[calls.length - 1]!;
 	const texts = said.map(c => c.text).filter((t): t is string => t !== null);
-	return { command: "say", text: texts.length > 0 ? texts.join(" ") : null };
+	return { command: said[0]!.command, text: texts.length > 0 ? texts.join(" ") : null };
 }

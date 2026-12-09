@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import { ResultText } from "../parts";
 import type { ToolRenderer, ToolRenderProps } from "../types";
 import { normalizeWs, truncate } from "../util";
-import { type VoiceCall, voiceCallText } from "../voice";
+import { isSpokenCommand, type VoiceCall, voiceCallText } from "../voice";
 
 export function VoiceSummary({ call, isError }: { call: VoiceCall; isError?: boolean }): ReactNode {
 	const label = call.text !== null ? truncate(normalizeWs(call.text) || "…", 80) : call.command;
@@ -18,7 +18,7 @@ export function VoiceBody({ call, result }: { call: VoiceCall; result: ToolRende
 				<span className="tv-cmd-prompt">$</span>
 				<span className="tv-cmd-text">{`wren ${call.command}`}</span>
 			</div>
-			{call.command === "say" && (
+			{isSpokenCommand(call.command) && (
 				<blockquote className="tv-voice">
 					<Volume2 className="tv-voice-icon" size={16} aria-hidden="true" />
 					<span className="tv-voice-text">{call.text || "…"}</span>
