@@ -303,18 +303,42 @@ html[data-standalone="true"]:not([data-keyboard="true"]) .cmp-composer {
 	color: var(--accent);
 }
 
+/* Floating call bar: Composer portals it into App's slot over the transcript top. */
+.call-bar-slot {
+	position: absolute;
+	top: 8px;
+	left: 12px;
+	right: 12px;
+	z-index: 5;
+	display: flex;
+	justify-content: center;
+	pointer-events: none;
+}
+
 .cmp-callbar {
-	align-self: center;
+	--callbar-h: 36px;
+	position: relative;
+	overflow: hidden;
+	pointer-events: auto;
 	display: flex;
 	align-items: center;
-	gap: 8px;
+	gap: 6px;
+	width: fit-content;
 	max-width: 100%;
-	padding: 2px 4px 2px 12px;
+	height: var(--callbar-h);
+	padding: 0 4px 0 12px;
 	border: 1px solid var(--border);
-	border-radius: 16px;
+	border-radius: 999px;
 	background: var(--bg-raised);
+	box-shadow: 0 4px 16px rgb(0 0 0 / 0.18);
 	font-size: calc(12px * var(--font-scale));
 	color: var(--fg-muted);
+}
+
+@media (pointer: coarse) {
+	.cmp-callbar {
+		--callbar-h: 44px;
+	}
 }
 
 .cmp-callbar-dot {
@@ -341,50 +365,17 @@ html[data-standalone="true"]:not([data-keyboard="true"]) .cmp-composer {
 	background: var(--err);
 }
 
-.cmp-callbar-end {
-	flex: none;
-	width: 28px;
-	height: 28px;
-	padding: 0;
-	border: none;
-	border-radius: 14px;
-	display: grid;
-	place-items: center;
-	background: color-mix(in srgb, var(--err) 14%, transparent);
-	color: var(--err);
-	cursor: pointer;
-}
-
-@keyframes cmp-callbar-pulse {
-	50% {
-		opacity: 0.35;
-	}
-}
-
-@media (prefers-reduced-motion: reduce) {
-	.cmp-callbar-dot[data-speaking] {
-		animation: none;
-	}
-}
-
-/* Call grace window: pending speech sends when the drain empties. */
-
-.cmp-callbar {
-	position: relative;
-	overflow: hidden;
-}
-
-/* The status pill is the press-and-hold target. */
+/* The status text is the press-and-hold target. */
 .cmp-callbar-hold {
-	flex: 1 1 auto;
-	min-width: 120px;
-	min-height: 48px;
-	padding: 0 16px;
+	flex: 0 1 auto;
+	min-width: 72px;
+	height: calc(var(--callbar-h) - 8px);
+	padding: 0 10px;
 	display: flex;
 	align-items: center;
 	gap: 6px;
 	border: 1px solid transparent;
-	border-radius: 22px;
+	border-radius: 999px;
 	background: none;
 	font: inherit;
 	color: inherit;
@@ -409,6 +400,71 @@ html[data-standalone="true"]:not([data-keyboard="true"]) .cmp-composer {
 	color: var(--accent);
 }
 
+.cmp-callbar-wave {
+	flex: none;
+	display: flex;
+	align-items: center;
+	gap: 2px;
+	height: 18px;
+}
+
+.cmp-callbar-wave-bar {
+	width: 2px;
+	height: 100%;
+	border-radius: 1px;
+	background: var(--accent);
+	transform: scaleY(0.12);
+	transition: transform 90ms linear;
+}
+
+.cmp-callbar-wave[data-muted] .cmp-callbar-wave-bar {
+	background: var(--fg-muted);
+}
+
+.cmp-callbar-mute,
+.cmp-callbar-end {
+	flex: none;
+	width: calc(var(--callbar-h) - 8px);
+	height: calc(var(--callbar-h) - 8px);
+	padding: 0;
+	border: none;
+	border-radius: 999px;
+	display: grid;
+	place-items: center;
+	cursor: pointer;
+}
+
+.cmp-callbar-mute {
+	background: none;
+	color: var(--fg);
+}
+
+.cmp-callbar-mute--on {
+	background: color-mix(in srgb, var(--err) 14%, transparent);
+	color: var(--err);
+}
+
+.cmp-callbar-end {
+	background: var(--err);
+	color: #fff;
+}
+
+@keyframes cmp-callbar-pulse {
+	50% {
+		opacity: 0.35;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.cmp-callbar-dot[data-speaking] {
+		animation: none;
+	}
+	.cmp-callbar-wave-bar {
+		transition: none;
+	}
+}
+
+/* Call grace window: pending speech sends when the drain empties. */
 .cmp-callbar-drain {
 	position: absolute;
 	left: 0;

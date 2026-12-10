@@ -1249,6 +1249,8 @@ export function App(): ReactNode {
 					/>
 				) : (
 					<>
+						{/* Composer portals the call bar here so it floats over the transcript top. */}
+						<div id="call-bar-slot" className="call-bar-slot" />
 						<TranscriptView
 							key={focus ? `focus:${focus.agentId}` : "main"}
 							toolHost={toolHost}

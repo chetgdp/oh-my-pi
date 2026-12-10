@@ -1,5 +1,5 @@
 import { enterSubmits as enterSubmitsFn, historyNavDirection } from "./useComposerKeyboard";
-import { ArrowUp, Lock, Paperclip, Phone, PhoneOff, Square, Zap, List } from "lucide-react";
+import { ArrowUp, Lock, Mic, MicOff, Paperclip, Phone, PhoneOff, Square, Zap, List } from "lucide-react";
 import { createPromptHistoryNavigator } from "../../lib/prompt-history";
 
 /**
@@ -17,6 +17,8 @@ function keepTextareaFocus(e: { preventDefault(): void }): void {
 
 import { useState, useRef, useCallback, useEffect, useLayoutEffect, useSyncExternalStore, memo } from "react";
 import type { CallSession } from "../../lib/call-session";
+import { createPortal } from "react-dom";
+import { CallWaveform } from "./CallWaveform";
 import {
 	CALL_GRACE_MS,
 	CALL_HOLD_TAP_MS,
@@ -149,6 +151,12 @@ export const Composer = memo(function Composer({
 		() => callSession?.state ?? null,
 		() => callSession?.state ?? null,
 	);
+	const callActive = callState !== null;
+	/** App's overlay under the session header; resolved after commit since it mounts alongside. */
+	const [callSlot, setCallSlot] = useState<Element | null>(null);
+	useLayoutEffect(() => {
+		setCallSlot(callActive ? browserWindow.document.getElementById("call-bar-slot") : null);
+	}, [callActive]);
 	const callDraftRef = useRef<CallDraft>(startCallDraft(""));
 	const applyCallRef = useRef<((step: CallDraftStep) => void) | null>(null);
 	const [hold, setHold] = useState<CallHold>("off");
@@ -632,53 +640,68 @@ export const Composer = memo(function Composer({
 
 	return (
 		<div className={"cmp-composer" + (focusedAgentId ? " cmp-composer--focused" : "")}>
-			{callState && (
-				<div className="cmp-callbar" data-phase={callState.phase} role="status">
-					<span className="cmp-callbar-dot" data-speaking={callState.partial ? "" : undefined} />
-					<button
-						type="button"
-						className={"cmp-callbar-hold" + (hold !== "off" ? " cmp-callbar-hold--on" : "")}
-						aria-pressed={hold !== "off"}
-						title="Hold to keep talking without sending; tap to lock"
-						onPointerDown={e => {
-							e.preventDefault();
-							e.currentTarget.setPointerCapture(e.pointerId);
-							pressAtRef.current = Date.now();
-							applyCallRef.current?.(callDraftPress(callDraftRef.current));
-						}}
-						onPointerUp={releaseHold}
-						onPointerCancel={releaseHold}
-						onLostPointerCapture={releaseHold}
-						onClick={e => e.preventDefault()}
-						onContextMenu={e => e.preventDefault()}
-					>
-						{hold === "latched" && <Lock size={14} className="cmp-callbar-lock" />}
-						{hold !== "off"
-							? "holding"
-							: callState.phase === "error"
-								? callState.error
-								: callState.phase === "connecting"
-									? "connecting"
-									: callState.phase === "listening"
-										? graceStartedAt !== null
-											? "sending…"
-											: callState.partial
-												? "speaking"
-												: "listening"
-										: "hanging up"}
-					</button>
-					<button type="button" className="cmp-callbar-end" onClick={call?.onToggle} aria-label="Hang up">
-						<PhoneOff size={14} />
-					</button>
-					{graceStartedAt !== null && (
-						<span
-							key={graceStartedAt}
-							className="cmp-callbar-drain"
-							style={{ animationDuration: `${CALL_GRACE_MS}ms` }}
-						/>
-					)}
-				</div>
-			)}
+			{callState &&
+				callSession &&
+				callSlot &&
+				createPortal(
+					<div className="cmp-callbar" data-phase={callState.phase} role="status">
+						<span className="cmp-callbar-dot" data-speaking={callState.partial ? "" : undefined} />
+						<button
+							type="button"
+							className={"cmp-callbar-hold" + (hold !== "off" ? " cmp-callbar-hold--on" : "")}
+							aria-pressed={hold !== "off"}
+							title="Hold to keep talking without sending; tap to lock"
+							onPointerDown={e => {
+								e.preventDefault();
+								e.currentTarget.setPointerCapture(e.pointerId);
+								pressAtRef.current = Date.now();
+								applyCallRef.current?.(callDraftPress(callDraftRef.current));
+							}}
+							onPointerUp={releaseHold}
+							onPointerCancel={releaseHold}
+							onLostPointerCapture={releaseHold}
+							onClick={e => e.preventDefault()}
+							onContextMenu={e => e.preventDefault()}
+						>
+							{hold === "latched" && <Lock size={14} className="cmp-callbar-lock" />}
+							{hold !== "off"
+								? "holding"
+								: callState.phase === "error"
+									? callState.error
+									: callState.phase === "connecting"
+										? "connecting"
+										: callState.phase === "listening"
+											? graceStartedAt !== null
+												? "sending…"
+												: callState.partial
+													? "speaking"
+													: "listening"
+											: "hanging up"}
+						</button>
+						<CallWaveform session={callSession} muted={callState.muted} />
+						<button
+							type="button"
+							className={"cmp-callbar-mute" + (callState.muted ? " cmp-callbar-mute--on" : "")}
+							aria-pressed={callState.muted}
+							aria-label={callState.muted ? "Unmute" : "Mute"}
+							title={callState.muted ? "Unmute" : "Mute"}
+							onClick={() => callSession.setMuted(!callState.muted)}
+						>
+							{callState.muted ? <MicOff size={16} /> : <Mic size={16} />}
+						</button>
+						<button type="button" className="cmp-callbar-end" onClick={call?.onToggle} aria-label="Hang up">
+							<PhoneOff size={16} />
+						</button>
+						{graceStartedAt !== null && (
+							<span
+								key={graceStartedAt}
+								className="cmp-callbar-drain"
+								style={{ animationDuration: `${CALL_GRACE_MS}ms` }}
+							/>
+						)}
+					</div>,
+					callSlot as never,
+				)}
 			{files.open && <FileAutocomplete items={files.items} index={files.index} onAccept={files.accept} />}
 			{showSlash && <SlashAutocomplete matches={slashMatches} index={activeSlash} onSelect={handleSlashSelect} />}
 			{(images.length > 0 || pastes.length > 0) && (

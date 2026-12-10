@@ -33,10 +33,11 @@ interface Sent {
 	richText: readonly RichTextPart[] | undefined;
 }
 
-function fakeCall(): { session: CallSession; say(text: string): void } {
+function fakeCall(): { session: CallSession; say(text: string): void; muted: boolean[] } {
 	let listener: ((ev: CallTranscriptEvent) => void) | null = null;
+	const muted: boolean[] = [];
 	const session = {
-		state: { phase: "listening", error: null, partial: "", lastFinal: "" },
+		state: { phase: "listening", error: null, partial: "", lastFinal: "", muted: false },
 		subscribe: () => () => {},
 		onTranscript(l: (ev: CallTranscriptEvent) => void) {
 			listener = l;
@@ -44,9 +45,14 @@ function fakeCall(): { session: CallSession; say(text: string): void } {
 				listener = null;
 			};
 		},
+		onLevel: () => () => {},
+		setMuted(m: boolean) {
+			muted.push(m);
+		},
 	} as unknown as CallSession;
 	return {
 		session,
+		muted,
 		say(text) {
 			listener?.({ kind: "partial", text });
 			listener?.({ kind: "final", text });
@@ -61,12 +67,16 @@ async function mount(images: readonly string[]) {
 	const sent: Sent[] = [];
 	// One object for every render: a new one would restore the draft again on each rerender.
 	const restored = images.length > 0 ? { text: "", images } : null;
+	const slot = win.document.createElement("div");
+	slot.id = "call-bar-slot";
+	win.document.body.appendChild(slot);
 	const container = win.document.createElement("div");
 	win.document.body.appendChild(container);
 	const root = createRoot(container as unknown as HTMLElement);
 	cleanup = () => {
 		act(() => root.unmount());
 		container.remove();
+		slot.remove();
 	};
 	const call = fakeCall();
 	const render = async (session: CallSession | null) => {
@@ -92,6 +102,9 @@ async function mount(images: readonly string[]) {
 		sent,
 		ta,
 		chips,
+		container,
+		slot,
+		call,
 		startCall: () => render(call.session),
 		say: (text: string) => act(async () => call.say(text)),
 		// The grace timer sends the box once speech has paused.
@@ -145,5 +158,17 @@ describe("Composer call mode attachments", () => {
 		expect(c.sent).toEqual([]);
 		expect(c.ta.value).toBe("not yet");
 		expect(c.chips()).toBe(1);
+	});
+
+	test("the call bar floats in the header slot, not the composer, and mute reaches the session", async () => {
+		const c = await mount([]);
+		await c.startCall();
+		expect(c.container.querySelector(".cmp-callbar")).toBeNull();
+		const mute = c.slot.querySelector(".cmp-callbar-mute") as unknown as { click(): void } | null;
+		expect(mute).not.toBeNull();
+		await act(async () => mute!.click());
+		expect(c.call.muted).toEqual([true]);
+		await c.hangUp();
+		expect(c.slot.querySelector(".cmp-callbar")).toBeNull();
 	});
 });
