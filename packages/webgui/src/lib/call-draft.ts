@@ -130,8 +130,13 @@ export function callDraftPartial(
 	};
 }
 
-/** Final: settles the live range and (re)starts the grace timer unless held. */
+/**
+ * Final: settles the live range and (re)starts the grace timer unless held. An empty
+ * final means the server dropped the segment: its partial leaves the box, and the timer
+ * restarts for whatever the box still holds.
+ */
 export function callDraftFinal(draft: CallDraft, text: string, boxText: string, cursor: number | null): CallDraftStep {
+	if (!text.trim()) return dropSegment(reconcile(draft, boxText));
 	const { d, write, range } = place(draft, text, boxText, cursor);
 	const re = reopened(d, text);
 	return {
@@ -142,6 +147,20 @@ export function callDraftFinal(draft: CallDraft, text: string, boxText: string, 
 		timer: d.hold === "off" ? "start" : "cancel",
 		...re,
 	};
+}
+
+function dropSegment(d: CallDraft): CallDraftStep {
+	let next = d;
+	let write: string | null = null;
+	if (d.live) {
+		const head = d.shown.slice(0, d.live.start);
+		const tail = d.shown.slice(d.live.end);
+		write = isSpace(head.at(-1)) && isSpace(tail[0]) ? head.trimEnd() + tail : head + tail;
+		next = { ...d, shown: write, live: null };
+	}
+	const pending = next.shown.trim().length > 0 || next.withdrawn.length > 0;
+	const timer = next.hold === "off" && pending ? "start" : "cancel";
+	return { draft: next, write, send: NONE, timer };
 }
 
 /**

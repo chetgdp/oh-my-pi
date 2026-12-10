@@ -352,4 +352,30 @@ describe("call draft grace window", () => {
 		h.tap();
 		expect(h.timer).toBe(true);
 	});
+
+	test("a dropped segment after an auto-send leaves no stuck text and the next speech sends", () => {
+		const h = harness();
+		h.final("one");
+		h.fire();
+		h.partial("noise");
+		h.final("");
+		expect(h.box).toBe("");
+		h.partial("two");
+		h.final("two");
+		h.fire();
+		expect(h.sent).toEqual(["one", "two"]);
+		expect(h.box).toBe("");
+	});
+
+	test("a dropped segment mid-box keeps the settled words and restarts the timer", () => {
+		const h = harness();
+		h.final("keep this");
+		h.partial("noise");
+		expect(h.timer).toBe(false);
+		h.final("");
+		expect(h.box).toBe("keep this");
+		expect(h.timer).toBe(true);
+		h.fire();
+		expect(h.sent).toEqual(["keep this"]);
+	});
 });

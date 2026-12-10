@@ -107,7 +107,7 @@ export class CallSession {
 		for (const l of this.#listeners) l();
 	}
 
-	/** Partial text as it grows, then each non-empty final (trimmed). */
+	/** Partial text as it grows, then each final (trimmed; empty when the server dropped the segment). */
 	onTranscript(listener: (ev: CallTranscriptEvent) => void): () => void {
 		this.#transcript.add(listener);
 		return () => this.#transcript.delete(listener);
@@ -261,7 +261,8 @@ export class CallSession {
 				this.#seg = null;
 				const text = (msg.text ?? "").trim();
 				this.#set({ partial: "", ...(text ? { lastFinal: text } : undefined) });
-				if (text) this.#emit({ kind: "final", text });
+				// An empty final still ends the segment: the composer drops its partial and resumes the timer.
+				this.#emit({ kind: "final", text });
 				break;
 			}
 			case "stopped":
