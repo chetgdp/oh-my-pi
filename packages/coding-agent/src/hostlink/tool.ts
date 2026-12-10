@@ -12,9 +12,22 @@ export interface PeerSendTarget {
 	send(text: string, signal?: AbortSignal, options?: { expectReply?: boolean }): Promise<SendStatus>;
 }
 
+/**
+ * The message format follows BLUF (US Army AR 25-50,
+ * https://en.wikipedia.org/wiki/BLUF_(communication)) for the keyword and
+ * bottom line first, and SBAR (https://en.wikipedia.org/wiki/SBAR) for the
+ * fixed handover order. Evidence and Unknown replace SBAR's Background and
+ * Assessment so the receiver can tell checked facts from guesses.
+ */
 export const PEER_SEND_DESCRIPTION = `Send one text message to the omp main session on the other host, over the host link.
 The peer receives it as a \`[from <peer>]\` message and answers with \`peer_send\` if it chooses.
 Use it to hand the peer work on its machine, relay the user's orders, and share results.
+
+Write every message in this order, short:
+1. First line: one keyword, INFO, REQUEST or ACTION, then the bottom line in one sentence.
+2. \`Evidence:\` what was read, run or measured that supports it.
+3. \`Unknown:\` what is not checked. Omit when nothing is.
+4. \`Ask:\` the exact answer or action wanted. REQUEST only.
 
 - Over-limit or unreadable text: \`invalid_text\`. Nothing is sent.
 - No listener on this side or no valid config/token: \`not_configured\`.
