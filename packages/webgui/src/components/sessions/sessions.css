@@ -454,7 +454,11 @@ nav.ses-rail {
 	border-radius: var(--radius);
 }
 
+/* On iOS a long name ran past the card; a fixed button width and a block name keep the
+ * ellipsis inside it. */
 .ses-row--live .ses-row-main {
+	width: 100%;
+	overflow: hidden;
 	gap: 4px;
 	padding: 10px 14px;
 	border-radius: var(--radius);
@@ -509,6 +513,8 @@ nav.ses-rail {
 
 /* One line; right room clears the unread badge. */
 .ses-row--live .ses-row-name {
+	display: block;
+	max-width: 100%;
 	padding-right: 34px;
 	white-space: nowrap;
 	font-size: calc(17px * var(--font-scale));
