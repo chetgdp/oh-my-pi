@@ -1204,6 +1204,34 @@ describe("transcript-model: injected rule rows", () => {
 		]);
 	});
 
+	it("folds the rule names marker into the rule reminder row that follows it", () => {
+		resetFinishedEntryCache();
+		const text =
+			'<system-reminder reason="rule_violation" rule="ts-no-tiny-functions" path="a">A</system-reminder>\n' +
+			'<system-reminder reason="rule_violation" rule="ts-no-inline-cast-access" path="b">B</system-reminder>';
+		const reminder = {
+			id: "rule-d1",
+			parentId: "rule-n2",
+			timestamp: "2026-09-29T05:31:16.160Z",
+			type: "message",
+			message: { role: "developer", content: [{ type: "text", text }], timestamp: 0 },
+		} as SessionEntry;
+		let state = emptyTranscriptState();
+		for (const entry of [USER_ENTRY, reminderNames, reminder]) {
+			state = applyV3Event(state, { type: "entry", entry });
+		}
+		const rows = buildTranscriptRows(state).filter(r => r.kind !== "user");
+		expect(rows).toEqual([
+			{
+				kind: "developer",
+				label: "rules: ts-no-tiny-functions, ts-no-inline-cast-access",
+				content: text,
+				timestamp: "2026-09-29T05:31:16.160Z",
+				id: "rule-d1",
+			},
+		]);
+	});
+
 	it("shows an incoming hostlink message as a peer row with the head stripped", () => {
 		resetFinishedEntryCache();
 		const peer: SessionEntry = {

@@ -1133,6 +1133,9 @@ function flattenAssistant(
 	return reaction;
 }
 
+/** Reminders a rule match in tool-call arguments appends after the tool result. */
+const RULE_VIOLATION_REMINDER = /<system-reminder reason="rule_violation" rule="([^"]+)"/g;
+
 function getFinishedEntryItems(
 	entry: SessionEntry,
 	entryKey: string,
@@ -1202,8 +1205,10 @@ function getFinishedEntryItems(
 										.map((b: unknown) => (typeof b === "object" && b && "text" in b ? String(b.text) : ""))
 										.join("")
 								: "";
+					const rules = Array.from(devContent.matchAll(RULE_VIOLATION_REMINDER), m => m[1]!);
 					items.push({
 						kind: "developer",
+						...(rules.length > 0 && { label: `rules: ${rules.join(", ")}` }),
 						content: devContent,
 						timestamp: entry.timestamp,
 						id: entryKey,
@@ -1385,6 +1390,8 @@ function buildSavedPrefix(
 	// (a call's silent barge-in) carry it on; a newer marker for the same turn replaces it.
 	let heldMarker: RowItem | undefined;
 	let heldForTurn = false;
+	// Index of the `rules:` marker just pushed; the reminder row that follows names the same rules.
+	let rulesMarkerIndex = -1;
 
 	// Finished entries (memoized by entry reference to prevent Markdown re-parsing on deltas)
 	let prevEntry: SessionEntry | undefined;
@@ -1436,6 +1443,14 @@ function buildSavedPrefix(
 			}
 		}
 
+		if (entry.type === "ttsr_injection") rulesMarkerIndex = items.length;
+		else if (
+			rulesMarkerIndex === items.length - 1 &&
+			entryItems[0]?.kind === "developer" &&
+			entryItems[0].label !== undefined
+		) {
+			items.pop();
+		}
 		for (const item of entryItems) {
 			items.push(item);
 			if (item.kind === "user") {
