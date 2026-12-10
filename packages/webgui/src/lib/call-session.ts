@@ -4,6 +4,7 @@
  * `onTranscript` listeners (the composer); the controller holds no session logic.
  */
 import { callWorkletSource } from "./call-audio";
+import { CallTones } from "./call-tones";
 
 export type CallPhase = "connecting" | "listening" | "ending" | "ended" | "error";
 
@@ -12,6 +13,8 @@ export interface CallState {
 	error: string | null;
 	partial: string;
 	lastFinal: string;
+	/** Mic audio is replaced by silence; the stream stays open so segments still close. */
+	muted: boolean;
 }
 
 export interface CallSessionOptions {
@@ -69,9 +72,11 @@ interface ServerMessage {
 
 export class CallSession {
 	#opts: CallSessionOptions;
-	#state: CallState = { phase: "connecting", error: null, partial: "", lastFinal: "" };
+	#state: CallState = { phase: "connecting", error: null, partial: "", lastFinal: "", muted: false };
 	#listeners = new Set<() => void>();
 	#transcript = new Set<(ev: CallTranscriptEvent) => void>();
+	// Kept out of CallState so a 10 Hz meter does not re-render subscribers.
+	#level = new Set<(level: number) => void>();
 	#ws: WebSocket | null = null;
 	#opened = false;
 	#ready = false;
@@ -82,6 +87,7 @@ export class CallSession {
 	#stopped: (() => void) | null = null;
 	#prevSessionType: string | undefined;
 	#done = false;
+	#tones: CallTones | null = null;
 
 	constructor(opts: CallSessionOptions) {
 		this.#opts = opts;
@@ -111,6 +117,17 @@ export class CallSession {
 		for (const l of this.#transcript) l(ev);
 	}
 
+	setMuted(muted: boolean): void {
+		if (this.#state.muted === muted) return;
+		this.#set({ muted });
+	}
+
+	/** Input level 0..1 once per captured chunk (~100 ms); 0 while muted. */
+	onLevel(listener: (level: number) => void): () => void {
+		this.#level.add(listener);
+		return () => this.#level.delete(listener);
+	}
+
 	#fail(message: string): void {
 		if (this.#done) return;
 		this.#set({ phase: "error", error: message });
@@ -119,6 +136,8 @@ export class CallSession {
 
 	async start(): Promise<void> {
 		this.#opts.onStart();
+		this.#tones = new CallTones();
+		this.#tones.ring();
 		const g = globalThis as unknown as CaptureGlobals;
 		const gum = g.navigator?.mediaDevices;
 		if (!gum || !g.AudioContext || !g.AudioWorkletNode) {
@@ -159,7 +178,12 @@ export class CallSession {
 		const node = new g.AudioWorkletNode(ctx, "call-capture");
 		this.#node = node;
 		node.port.onmessage = ev => {
-			if (this.#ready && this.#ws?.readyState === WebSocket.OPEN) this.#ws.send(ev.data);
+			const muted = this.#state.muted;
+			const level = muted ? 0 : chunkLevel(ev.data);
+			for (const l of this.#level) l(level);
+			if (!this.#ready || this.#ws?.readyState !== WebSocket.OPEN) return;
+			// Silence instead of no data: the server's endpointing needs a continuous stream.
+			this.#ws.send(muted ? new ArrayBuffer(ev.data.byteLength) : ev.data);
 		};
 		const src = ctx.createMediaStreamSource(this.#stream);
 		src.connect(node);
@@ -223,6 +247,7 @@ export class CallSession {
 			case "ready":
 				this.#ready = true;
 				this.#set({ phase: "listening" });
+				this.#tones?.answered();
 				break;
 			case "partial":
 				if (msg.seg !== this.#seg) {
@@ -251,6 +276,7 @@ export class CallSession {
 	/** Hang up: flush with `stop`, wait up to 2 s for `stopped`, then close. */
 	async hangUp(): Promise<void> {
 		if (this.#done) return;
+		this.#tones?.ended();
 		const ws = this.#ws;
 		this.#ready = false;
 		this.#releaseAudio();
@@ -289,12 +315,22 @@ export class CallSession {
 
 	#teardown(): void {
 		this.#done = true;
+		this.#tones?.ended();
 		this.#ready = false;
 		this.#releaseAudio();
 		const ws = this.#ws;
 		this.#ws = null;
 		if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) ws.close(1000);
 	}
+}
+
+/** RMS scaled so normal speech lands around 0.5-1. */
+function chunkLevel(buf: ArrayBuffer): number {
+	const samples = new Float32Array(buf);
+	if (samples.length === 0) return 0;
+	let sum = 0;
+	for (const s of samples) sum += s * s;
+	return Math.min(1, Math.sqrt(sum / samples.length) * 4);
 }
 
 interface AudioSessionLike {
