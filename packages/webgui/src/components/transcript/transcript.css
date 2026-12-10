@@ -1058,6 +1058,12 @@
 	max-height: 100%;
 }
 
+.mmv-stage img {
+	max-width: 100%;
+	max-height: 100%;
+	object-fit: contain;
+}
+
 /* ---- tool cards host layout ---- */
 
 .tr-body > .tv-card {
@@ -1169,4 +1175,12 @@
 .tr-queued-remove:hover {
 	background: var(--bg-hover);
 	color: var(--fg);
+}
+
+.tr-md img.tr-md-img {
+	display: block;
+	max-width: 100%;
+	height: auto;
+	border-radius: var(--radius-lg);
+	cursor: zoom-in;
 }

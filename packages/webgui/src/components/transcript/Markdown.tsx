@@ -9,6 +9,7 @@ import {
 	type MouseEvent,
 	memo,
 	useCallback,
+	useContext,
 	useEffect,
 	useLayoutEffect,
 	useMemo,
@@ -19,11 +20,47 @@ import {
 import { browserWindow } from "../../lib/dom";
 import { highlighter, resolveLanguage } from "../../lib/highlight";
 import { LazyModule } from "../../lib/lazy-module";
+import { LocalFileContext, LocalImageCache, hydrateLocalImages } from "../../lib/local-file";
 import { highlightMagicWords } from "../../lib/magic-words";
 import { type BlockContainer, type MountedBlock, patchBlocks } from "./markdown-blocks";
 import { type LexState, createLexState, lexIncremental } from "./markdown-lex";
 import { MermaidViewer } from "./MermaidViewer";
 import { escapeHtml } from "./format";
+
+// ---------------------------------------------------------------------------
+// Images: only host-absolute paths (fetched through the daemon), http(s), and
+// data:image URLs render; anything else falls back to text.
+// ---------------------------------------------------------------------------
+
+const LONE_IMG = /^<img\b([^<>]*?)\/?>$/i;
+const IMG_ATTR = /([^\s=/"'<>]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
+
+function imageHtml(src: string, alt: string): string | null {
+	const url = src.trim();
+	const altAttr = escapeHtml(alt);
+	if (url.startsWith("/") && !url.startsWith("//")) {
+		return `<img class="tr-md-img" data-local-src="${escapeHtml(url)}" alt="${altAttr}">`;
+	}
+	if (/^data:image\/[a-z0-9.+-]+[;,]/i.test(url) || /^https?:\/\//i.test(url)) {
+		return `<img class="tr-md-img" src="${escapeHtml(url)}" alt="${altAttr}" loading="lazy">`;
+	}
+	return null;
+}
+
+/** A raw `<img>` tag reduced to its `src` and `alt`; every other attribute is dropped. */
+function rawImageHtml(tag: string): string | null {
+	const match = LONE_IMG.exec(tag);
+	if (!match) return null;
+	let src: string | undefined;
+	let alt = "";
+	for (const attr of match[1].matchAll(IMG_ATTR)) {
+		const name = attr[1].toLowerCase();
+		const value = unescapeHtml(attr[2] ?? attr[3] ?? attr[4] ?? "");
+		if (name === "src") src ??= value;
+		else if (name === "alt") alt = value;
+	}
+	return src === undefined ? null : imageHtml(src, alt);
+}
 
 // ---------------------------------------------------------------------------
 // katex loads on the first math token. It is ~600KB, larger than everything
@@ -259,6 +296,8 @@ const md = new Marked({
 		html({ text }) {
 			const cleaned = text.replace(/<\/?(?:advisory|span|text)\b(?:\s[^>]*)?\s*\/?>/gi, "");
 			if (cleaned === "") return "";
+			const img = rawImageHtml(cleaned.trim());
+			if (img !== null) return img;
 			return escapeHtml(unescapeHtml(cleaned));
 		},
 		code({ text, lang, raw, codeBlockStyle }) {
@@ -276,6 +315,9 @@ const md = new Marked({
 			const copyBtn = `<button type="button" class="tr-copy-btn tr-copy-btn--fence" aria-label="Copy" title="Copy"><svg class="tr-copy-icon tr-copy-icon--copy" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg><svg class="tr-copy-icon tr-copy-icon--check" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg><span class="tr-copy-label">Copy</span><span class="tr-copy-label tr-copy-label--copied">Copied</span></button>`;
 			const body = highlighter.highlight(text, resolveLanguage(lang)) ?? escapeHtml(text);
 			return `<div class="tr-fence-wrap">${copyBtn}<pre>${langTag}<code${langClass}>${body}\n</code></pre></div>`;
+		},
+		image({ href, text }) {
+			return imageHtml(href, text) ?? escapeHtml(text);
 		},
 		link({ href, title, tokens }) {
 			const inner = this.parser.parseInline(tokens);
@@ -377,6 +419,21 @@ export const Markdown = memo(function Markdown({
 		initialBlocks.current = null;
 		mounted.current = patchBlocks(el as unknown as BlockContainer, mounted.current, blocks);
 	}, [blocks]);
+	const fetchFile = useContext(LocalFileContext);
+	const images = useRef<LocalImageCache | null>(null);
+	useEffect(() => {
+		const el = container.current;
+		if (!el || fetchFile === null) return;
+		images.current ??= new LocalImageCache();
+		hydrateLocalImages(el, fetchFile, images.current);
+	}, [blocks, fetchFile]);
+	useEffect(
+		() => () => {
+			images.current?.revokeAll();
+			images.current = null;
+		},
+		[],
+	);
 	const [openSvg, setOpenSvg] = useState<string | null>(null);
 	const copyTimers = useRef<Map<HTMLElement, number>>(new Map());
 	const close = useCallback(() => setOpenSvg(null), []);
@@ -423,6 +480,12 @@ export const Markdown = memo(function Markdown({
 			return;
 		}
 
+		const image = target.closest("img");
+		if (image?.getAttribute("src")) {
+			// outerHTML carries only src/alt/class: the renderer drops every other attribute.
+			setOpenSvg(image.outerHTML);
+			return;
+		}
 		const diagram = target.closest(".tr-diagram");
 		if (diagram) setOpenSvg(diagram.innerHTML);
 	};

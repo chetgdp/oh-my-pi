@@ -61,6 +61,7 @@ import type * as AgentHubModule from "./components/agent-hub/AgentHubScreen";
 import type { AgentHubScreenProps } from "./components/agent-hub/AgentHubScreen";
 import type * as SettingsModule from "./components/settings/SettingsScreen";
 import { LazyModule } from "./lib/lazy-module";
+import { LocalFileContext, localFileFetcher } from "./lib/local-file";
 import { contextLevel } from "./lib/context-usage";
 import { countTodoProgress } from "./lib/todo-model";
 import { fmtCost, fmtTokens } from "./lib/format";
@@ -263,6 +264,10 @@ export function App(): ReactNode {
 	const [attachKey, setAttachKey] = useState(0);
 
 	const attachBase = instanceId === null ? null : servers.baseUrl(parseSessionKey(instanceId).serverId);
+	const fetchLocalFile = useMemo(
+		() => (attachBase === null ? null : localFileFetcher(attachBase, servers.auth.fetcherFor(attachBase))),
+		[attachBase, servers],
+	);
 	// A new key (login) reconnects at once instead of waiting out the reconnect backoff.
 	const attachToken = useSyncExternalStore(servers.auth.subscribe, () =>
 		attachBase === null ? null : servers.auth.token(attachBase),
@@ -1251,20 +1256,22 @@ export function App(): ReactNode {
 					<>
 						{/* Composer portals the call bar here so it floats over the transcript top. */}
 						<div id="call-bar-slot" className="call-bar-slot" />
-						<TranscriptView
-							key={focus ? `focus:${focus.agentId}` : "main"}
-							toolHost={toolHost}
-							state={focus ? focus.transcript : snap.transcript}
-							historyLoaded={focus ? focus.loaded : snap.historyLoaded}
-							connection={snap.connection}
-							streaming={focus ? focusStreaming : snap.streaming}
-							expandAll={expandAll}
-							onLoadOlder={focus ? undefined : loadOlder}
-							onRewind={focus ? undefined : handleRewind}
-							onRetry={focus ? undefined : handleRetry}
-							queue={focus ? undefined : snap.queue}
-							onRemoveQueued={focus ? undefined : handleRemoveQueued}
-						/>
+						<LocalFileContext.Provider value={fetchLocalFile}>
+							<TranscriptView
+								key={focus ? `focus:${focus.agentId}` : "main"}
+								toolHost={toolHost}
+								state={focus ? focus.transcript : snap.transcript}
+								historyLoaded={focus ? focus.loaded : snap.historyLoaded}
+								connection={snap.connection}
+								streaming={focus ? focusStreaming : snap.streaming}
+								expandAll={expandAll}
+								onLoadOlder={focus ? undefined : loadOlder}
+								onRewind={focus ? undefined : handleRewind}
+								onRetry={focus ? undefined : handleRetry}
+								queue={focus ? undefined : snap.queue}
+								onRemoveQueued={focus ? undefined : handleRemoveQueued}
+							/>
+						</LocalFileContext.Provider>
 					</>
 				)}
 			</AppShell>
