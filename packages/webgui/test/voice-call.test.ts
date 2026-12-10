@@ -41,6 +41,24 @@ describe("voiceCallText", () => {
 			{ command: "wren say all done here" },
 			{ command: "say", text: "all done here" },
 		],
+		[
+			"bash say redirects are not spoken",
+			"bash",
+			{ command: 'wren say "done" >/dev/null 2>&1' },
+			{ command: "say", text: "done" },
+		],
+		[
+			"bash say detached redirect target is not spoken",
+			"bash",
+			{ command: 'wren yell "done" > /dev/null' },
+			{ command: "yell", text: "done" },
+		],
+		[
+			"bash say quoted redirect is spoken",
+			"bash",
+			{ command: "wren say '>' now" },
+			{ command: "say", text: "> now" },
+		],
 		["bash say flags only", "bash", { command: "wren say --channel webgui-x" }, { command: "say", text: null }],
 		[
 			"curl fallback",

@@ -32,16 +32,33 @@ const WREN_CLI =
 
 const CURL_SPEAK = /^\s*curl\s.*localhost:8765\/speak/s;
 
+/** Unquoted redirect operator at the start of a word: `>`, `2>`, `>>`, `&>`, `2>&`, `<`. */
+const REDIRECT_OP = /^\d*(?:&>>?|>>?|<<?|[<>]&|>\|)/;
+
 /**
- * Shell words of `rest` with quotes removed. An unterminated quote yields what
- * has streamed so far, so partial args render while arriving.
+ * Shell words of `rest` with quotes removed. Unquoted redirects and their
+ * targets are dropped: the shell consumes them, so wren never receives them.
+ * An unterminated quote yields what has streamed so far, so partial args render
+ * while arriving.
  */
 function shellWords(rest: string): string[] {
 	const words: string[] = [];
 	let i = 0;
+	let dropNext = false;
 	for (;;) {
 		while (i < rest.length && /\s/.test(rest[i]!)) i++;
 		if (i >= rest.length) return words;
+		let drop = dropNext;
+		dropNext = false;
+		const op = REDIRECT_OP.exec(rest.slice(i, i + 4));
+		if (op) {
+			i += op[0].length;
+			if (i >= rest.length || /\s/.test(rest[i]!)) {
+				dropNext = true;
+				continue;
+			}
+			drop = true;
+		}
 		let out = "";
 		while (i < rest.length) {
 			const c = rest[i]!;
@@ -66,7 +83,7 @@ function shellWords(rest: string): string[] {
 				i++;
 			}
 		}
-		words.push(out);
+		if (!drop) words.push(out);
 	}
 }
 
