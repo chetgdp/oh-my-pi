@@ -1,3 +1,4 @@
+import * as fs from "node:fs";
 import * as path from "node:path";
 import { byteLength, headBytes } from "./sizes";
 import { DayLog, readDayFiles } from "./store";
@@ -48,23 +49,49 @@ export interface OmemItem {
 
 /**
  * Open items kept outside the summary tree, so compaction cannot drop them.
- * Append-only op log, replayed at open; the agent edits it with the `items` tool.
+ * Append-only op log, replayed at open; the agent edits it with the `items` tool and the
+ * user with `? --items`. Every read and write first replays the log again when another
+ * process appended to it, so both see each other's ops and take ids from the same log.
  */
 export class Items {
+	readonly #dir: string;
 	readonly #log: DayLog;
 	readonly #items = new Map<number, OmemItem>();
 	#ops = 0;
 	#nextId = 1;
+	#lastAt = 0;
+	/** Names, sizes and mtimes of the day files as of the last replay. */
+	#stamp: string | undefined;
 
 	constructor(dir: string) {
-		const itemsDir = path.join(dir, "items");
-		const records = readDayFiles<ItemRecord>(itemsDir).sort((a, b) => a.i - b.i);
+		this.#dir = path.join(dir, "items");
+		this.#refresh();
+		this.#log = new DayLog(this.#dir);
+	}
+
+	/** Replays the log when a day file changed since the last replay; one stat per day file otherwise. */
+	#refresh(): void {
+		fs.mkdirSync(this.#dir, { recursive: true });
+		let stamp = "";
+		for (const name of fs.readdirSync(this.#dir).sort()) {
+			if (!name.endsWith(".jsonl")) continue;
+			const st = fs.statSync(path.join(this.#dir, name));
+			stamp += `${name}:${st.size}:${st.mtimeMs}\n`;
+		}
+		// Stamped before reading: an append that lands during the read changes the next stamp.
+		if (stamp === this.#stamp) return;
+		this.#stamp = stamp;
+		this.#items.clear();
+		this.#ops = 0;
+		this.#nextId = 1;
+		this.#lastAt = 0;
+		const records = readDayFiles<ItemRecord>(this.#dir).sort((a, b) => a.i - b.i);
 		for (const rec of records) this.#apply(rec);
-		this.#log = new DayLog(itemsDir);
 	}
 
 	#apply(rec: ItemRecord): void {
 		this.#ops = Math.max(this.#ops, rec.i + 1);
+		if (Number.isFinite(rec.at)) this.#lastAt = Math.max(this.#lastAt, rec.at);
 		const item = this.#items.get(rec.id);
 		switch (rec.op) {
 			case "add":
@@ -105,21 +132,34 @@ export class Items {
 		}
 	}
 
+	/** Appends one whole line (O_APPEND, one write), so concurrent writers never interleave within a line. */
 	#write(op: OmemItemOp, id: number, text: string, at: number, title?: string, priority?: number): void {
 		const rec: ItemRecord = { i: this.#ops, op, id, title, text, priority, at, date: new Date().toISOString() };
 		this.#log.append(rec);
 		this.#apply(rec);
 	}
 
-	/** Open items, highest priority first, then by id. */
-	open(): OmemItem[] {
+	#open(): OmemItem[] {
 		return [...this.#items.values()]
 			.filter(item => item.closedAt === undefined)
 			.sort((a, b) => rank(a) - rank(b) || a.id - b.id);
 	}
 
+	/** Open items, highest priority first, then by id. */
+	open(): OmemItem[] {
+		this.#refresh();
+		return this.#open();
+	}
+
 	get(id: number): OmemItem | undefined {
+		this.#refresh();
 		return this.#items.get(id);
+	}
+
+	/** The highest `at` in the log: the message count of the latest op; writers outside the chat reuse it. */
+	lastAt(): number {
+		this.#refresh();
+		return this.#lastAt;
 	}
 
 	/**
@@ -127,6 +167,7 @@ export class Items {
 	 * title, text or close reason, case-insensitive.
 	 */
 	list(state: "open" | "closed", id?: number, query?: string): string {
+		this.#refresh();
 		const closed = state === "closed";
 		const q = query?.trim().toLowerCase();
 		const found = [...this.#items.values()]
@@ -151,6 +192,7 @@ export class Items {
 		args: { id?: number; title?: string; text?: string; priority?: number },
 		at: number,
 	): number | string {
+		this.#refresh();
 		const text = args.text?.replace(/\s+/g, " ").trim() ?? "";
 		const title = args.title?.replace(/\s+/g, " ").trim() ?? "";
 		const priority = op === "add" || op === "edit" || op === "prioritize" ? args.priority : undefined;
@@ -170,7 +212,7 @@ export class Items {
 			}
 		}
 		if (op === "add") {
-			if (this.open().length >= MAX_OPEN_ITEMS) {
+			if (this.#open().length >= MAX_OPEN_ITEMS) {
 				return `${MAX_OPEN_ITEMS} items are open; close or merge some first`;
 			}
 			const id = this.#nextId;
@@ -186,7 +228,7 @@ export class Items {
 		const isOpen = item.closedAt === undefined;
 		if (op === "reopen") {
 			if (isOpen) return `item #${item.id} is already open`;
-			if (this.open().length >= MAX_OPEN_ITEMS) return `${MAX_OPEN_ITEMS} items are open; close some first`;
+			if (this.#open().length >= MAX_OPEN_ITEMS) return `${MAX_OPEN_ITEMS} items are open; close some first`;
 		} else if (!isOpen) {
 			return `item #${item.id} is closed; reopen it first`;
 		}
@@ -198,7 +240,8 @@ export class Items {
 
 	/** The index shown after the view: titles only, highest priority first; `list` gives the text. */
 	render(): string {
-		const lines = this.open().map(
+		this.#refresh();
+		const lines = this.#open().map(
 			item =>
 				`${mark(item)}#${item.id} (from message ${item.openedAt}) ${item.title ?? headBytes(item.text, TITLE_BYTES)}\n`,
 		);

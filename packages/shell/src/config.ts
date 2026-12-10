@@ -6,6 +6,7 @@ import { getAgentDir, isEnoent, MAIN_CONFIG_FILENAMES, stringifyYamlConfig } fro
 export interface ShellConfig {
 	shell?: { render?: unknown; toolLines?: unknown };
 	terminal?: { programStatus?: unknown };
+	omem?: { dir?: unknown };
 }
 
 /** Result lines shown under each tool line: `default` (the TUI's collapsed count per tool), a count, or `all`. */

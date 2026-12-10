@@ -2,7 +2,6 @@ import * as fs from "node:fs";
 import type * as net from "node:net";
 import * as path from "node:path";
 import { regexSearchTexts } from "@oh-my-pi/pi-natives";
-import { getBaseConfigRoot } from "@oh-my-pi/pi-utils";
 import { compressTask, mergeTask, SYSTEM_PROMPT, tooLongNote } from "./prompt";
 import {
 	byteLength,
@@ -61,11 +60,6 @@ export interface OmemOpenOptions {
 }
 
 const RETRY_MS = 60_000;
-
-/** Default store dir: `OMP_OMEM_DIR`, else `~/.omp/omem` (profile-independent: one global chat). */
-export function getOmemDir(): string {
-	return process.env.OMP_OMEM_DIR || path.join(getBaseConfigRoot(), "omem");
-}
 
 const BLOCK_LINES = 4;
 

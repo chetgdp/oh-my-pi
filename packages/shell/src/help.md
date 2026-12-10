@@ -21,6 +21,11 @@ bare --config lists the overlays
 ? /perms pick the tool approval mode
 ? --ask|--ask-cached|--write|--yolo [prompt]
 set the approval mode, then prompt
+? --items [open|closed [id] [query]] omem open items, no host or turn;
+bare: titles; add --title T [--text X] [--priority N],
+edit <id> [--title T] [--text X] [--priority N],
+close <id> --text WHY, reopen <id>,
+prioritize <id> <1|2|3>, delete <id>
 ? /stop [--id <id>] abort and shut down a live session
 ? /sub attach this pane to a running subagent
 ? /main go back to the main session

@@ -20,6 +20,7 @@ import { type Frame, HostSocket } from "@oh-my-pi/pi-coding-agent/modes/rpc/rpc-
 import { requestChunked } from "./rpc-chunked";
 import type { RpcPlanState } from "@oh-my-pi/pi-coding-agent/modes/rpc/rpc-fork-types";
 import helpText from "./help.md" with { type: "text" };
+import { itemsDir, runItems } from "./items";
 import { Chrome } from "./output";
 import { encodePaneKey } from "./pane-key";
 import {
@@ -69,7 +70,7 @@ const EXIT_USAGE = 2;
 /** Matches `omp host stop`: how long a stopped session may stay published before `/stop` reports it. */
 const STOP_TIMEOUT_MS = 15_000;
 const USAGE =
-	"usage: ? [/f] <prompt> | ? /attach (/a) [--id <session>] [prompt|/l] | ? /resume (/r) [--all|--id <session>] [prompt|/l] | ? /new (/n) [--omem] [--config <name|file>] [prompt|/l] | ? /last (/l) | ? [/l|/m <model>|--ask|--ask-cached|--write|--yolo]... [/f] <prompt> | ? /u | ? /m [model] | ? /clear (/c) | ? /tools | ? /output [default|N|all] | ? /status (/st) | ? /plan [prompt] | ? /diff [instruction] | ? /export [N|--html [path]] | ? /perms | ? /stop [--id <session>] | ? /sub | ? /main | ? --ask|--ask-cached|--write|--yolo [prompt] | ? /help (/h)   (omp-shell --setup to install ?)";
+	"usage: ? [/f] <prompt> | ? /attach (/a) [--id <session>] [prompt|/l] | ? /resume (/r) [--all|--id <session>] [prompt|/l] | ? /new (/n) [--omem] [--config <name|file>] [prompt|/l] | ? /last (/l) | ? [/l|/m <model>|--ask|--ask-cached|--write|--yolo]... [/f] <prompt> | ? /u | ? /m [model] | ? /clear (/c) | ? /tools | ? /output [default|N|all] | ? /status (/st) | ? /plan [prompt] | ? /diff [instruction] | ? /export [N|--html [path]] | ? /perms | ? /stop [--id <session>] | ? /sub | ? /main | ? --ask|--ask-cached|--write|--yolo [prompt] | ? --items [op ...] | ? /help (/h)   (omp-shell --setup to install ?)";
 
 export interface MainDeps {
 	argv: string[];
@@ -105,6 +106,18 @@ export interface MainDeps {
 }
 
 export async function run(deps: MainDeps): Promise<number> {
+	if (deps.argv[0] === "--items") {
+		const dir = itemsDir(await readGlobalConfig(deps.agentDir));
+		let out = "";
+		const code = runItems(deps.argv.slice(1), dir, {
+			out: text => {
+				out += text;
+			},
+			err: text => deps.printNotice(text),
+		});
+		if (out) await deps.writeCommandOutput(out);
+		return code;
+	}
 	const command = parseArgv(deps.argv, deps.stdin);
 	const paneKey = deps.paneKey;
 	if (
