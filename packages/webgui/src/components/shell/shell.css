@@ -529,48 +529,6 @@ html:has(.cc) .tb-grabber {
 	flex: none;
 }
 
-/* Nested views (models, picker, login) reach the composer's top edge: --cc-nested-h is measured
-   from the live layout in ControlCenter.tsx. The home grid keeps its natural height. */
-.cc[data-nested] {
-	height: var(--cc-nested-h, calc(100dvh - 40px));
-	max-height: none;
-}
-/* Keyboard up (App.tsx pins --viewport-height): the sheet runs down to the keyboard and covers the composer. */
-html[data-keyboard="true"] .cc[data-nested] {
-	height: var(--viewport-height);
-}
-
-.cc-nav {
-	flex: none;
-	display: flex;
-	align-items: center;
-	gap: 4px;
-	padding: 4px 8px;
-	border-bottom: 1px solid var(--border);
-}
-
-.cc-nav-title {
-	font-weight: 600;
-	min-width: 0;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-}
-
-/* The view inside scrolls itself (section list, model list), so the body only sizes it. */
-.cc-body--nested {
-	flex: 1 1 0;
-	min-height: 0;
-	overflow: hidden;
-	padding: 0;
-	gap: 0;
-}
-
-.cc-body--nested > * {
-	flex: 1 1 0;
-	min-height: 0;
-}
-
 .cc-lbl {
 	font-size: calc(12px * var(--font-scale));
 	font-weight: 700;
@@ -779,10 +737,16 @@ button.cc-tile {
 	box-shadow: 0 1px 3px oklch(0 0 0 / 12%);
 }
 
+/* On a wide panel the toggles stretch to several times their content width. */
 .cc-tgl {
 	padding: 8px 6px;
-	align-items: flex-start;
+	align-items: center;
 	justify-content: space-between;
+	text-align: center;
+}
+
+.cc-tgl .cc-sub {
+	max-width: 100%;
 }
 
 .cc-tgl.cc-on {
@@ -847,13 +811,6 @@ button.cc-tile {
 .cc-rnd button:disabled {
 	opacity: 0.45;
 	cursor: not-allowed;
-}
-
-.cc-foot {
-	font-size: calc(12px * var(--font-scale));
-	color: var(--fg-faint);
-	text-align: center;
-	padding: 0 8px;
 }
 
 .cc-close {
@@ -1038,9 +995,53 @@ button.cc-tile {
 	font-size: calc(16px * var(--font-scale));
 }
 
+/* Desktop panels in the main column match the Agent Hub header: page background, no safe-area inset. */
+.sh-panel-header--flat {
+	padding-top: 8px;
+	background: none;
+}
+
+.sh-panel-close {
+	display: inline-flex;
+	padding: 6px;
+	border: none;
+	border-radius: var(--radius);
+	background: none;
+	color: var(--fg-muted);
+	cursor: pointer;
+}
+
+.sh-panel-header:not(.sh-panel-header--flat) .sh-panel-close {
+	min-width: var(--touch-target);
+	min-height: var(--touch-target);
+	align-items: center;
+	justify-content: center;
+}
+
 .sh-panel-body {
 	flex: 1;
 	overflow-y: auto;
+}
+
+/* Models, picker and login scroll their own lists; the body only sizes them. */
+.sh-panel-body--fill {
+	display: flex;
+	flex-direction: column;
+	min-height: 0;
+	overflow: hidden;
+}
+
+.sh-panel-body--fill > * {
+	flex: 1 1 0;
+	min-height: 0;
+}
+
+/* Desktop: a panel that replaces the transcript in the middle column, between the sidebars. */
+.sh-panel-inline {
+	height: 100%;
+	display: flex;
+	flex-direction: column;
+	min-height: 0;
 }
 
 /* alert strip: one line under the top bar, tinted per kind */

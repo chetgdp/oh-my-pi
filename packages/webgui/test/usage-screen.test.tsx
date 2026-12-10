@@ -158,9 +158,6 @@ describe("UsageScreen and usage routing", () => {
 				agentsPanel="subagents"
 				onOpenPanel={panel => navigate({ kind: "session", id, panel })}
 				onOpenSettings={() => {}}
-				view="home"
-				onViewChange={() => {}}
-				models={{ screen: null, view: null, back: () => {}, reset: () => {} }}
 			/>,
 		);
 

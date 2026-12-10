@@ -1,3 +1,4 @@
+import { X } from "lucide-react";
 import { useState, useEffect, useRef, useSyncExternalStore, useCallback, useMemo } from "react";
 import type { ReactNode } from "react";
 import { readCachedCommands } from "./lib/commands-cache";
@@ -49,8 +50,8 @@ import { gateFocusedSubmit } from "./lib/focus-model";
 import { AlertStrip } from "./components/shell/AlertStrip";
 import { NowStrip } from "./components/shell/NowStrip";
 import type { PinnedAgentRow } from "./lib/pinned-subagents-model";
-import { ControlCenter, useLegacyControlCenterLink } from "./components/shell/ControlCenter";
-import type { ControlCenterPanel, ControlCenterView, ThinkingOption } from "./components/shell/ControlCenter";
+import { ControlCenter } from "./components/shell/ControlCenter";
+import type { ControlCenterPanel, ThinkingOption } from "./components/shell/ControlCenter";
 import { CallSession } from "./lib/call-session";
 import { CALL_INTERRUPT_WAIT_MS, waitForInputSettled } from "./lib/call-interrupt";
 import { pickAlert } from "./lib/alert-priority";
@@ -177,12 +178,7 @@ function useRoute(): Route {
 			subscribeRoute(() => {
 				const next = parseRoute(browserWindow.location.hash);
 				// Traversal can fire both hashchange and popstate; skip the echo.
-				setRoute(prev =>
-					routeHash(prev) === routeHash(next) &&
-					(prev.kind !== "session" || next.kind !== "session" || prev.controlCenter === next.controlCenter)
-						? prev
-						: next,
-				);
+				setRoute(prev => (routeHash(prev) === routeHash(next) ? prev : next));
 			}),
 		[],
 	);
@@ -378,6 +374,14 @@ export function App(): ReactNode {
 		store: attachRef.current?.store ?? null,
 		routeKey,
 	});
+	const isModelsRoute = route.kind === "session" && route.panel === "models";
+	/** Picker or login back to Models, then Models back to the transcript. */
+	const popModels = (): void => {
+		if (hub.view) hub.back();
+		else if (route.kind === "session") navigate({ kind: "session", id: route.id, panel: null });
+	};
+	const popModelsRef = useRef<(() => void) | null>(null);
+	popModelsRef.current = isModelsRoute ? popModels : null;
 
 	const promptHistory = useMemo(
 		() => extractUserPrompts({ entries: snap.transcript.entries, pendingUser: snap.transcript.pendingUser }),
@@ -421,7 +425,8 @@ export function App(): ReactNode {
 	}, []);
 	const pinnedVisible =
 		route.kind === "session" &&
-		(route.panel === "subagents" || (wide && !isHubRoute && route.panel !== "todos" && route.panel !== "usage"));
+		(route.panel === "subagents" ||
+			(wide && !isHubRoute && route.panel !== "todos" && route.panel !== "usage" && route.panel !== "models"));
 	useEffect(() => {
 		if (!currentStore || !pinnedVisible) return;
 		currentStore.setPinnedOpen(true);
@@ -472,6 +477,12 @@ export function App(): ReactNode {
 			)
 				return;
 			const s = snapRef.current;
+			// Models has no Esc handler of its own, and Esc there must not stop the turn.
+			if (popModelsRef.current && browserDocument.querySelector('[role="dialog"]') === null) {
+				ev.preventDefault();
+				popModelsRef.current();
+				return;
+			}
 			const busy = s.focus ? s.focus.transcript.working : s.streaming;
 			// Overlays close on the same Esc and not all of them preventDefault.
 			if (busy && browserDocument.querySelector('[role="dialog"]') === null) {
@@ -792,13 +803,11 @@ export function App(): ReactNode {
 	const compacting = snap.compactionStartedAt !== null;
 
 	const [ccOpen, setCcOpen] = useState(false);
-	const [ccView, setCcView] = useState<ControlCenterView>("home");
 	const closeCc = useCallback(() => setCcOpen(false), []);
 	const toggleCc = useCallback(() => setCcOpen(v => !v), []);
 	// The pane belongs to the transcript it was opened over, so leaving that transcript closes it.
 	useEffect(() => {
 		setCcOpen(false);
-		setCcView("home");
 	}, [instanceId, route.kind]);
 	const [call, setCall] = useState<CallSession | null>(null);
 	const toggleCall = useCallback((): void => {
@@ -864,10 +873,6 @@ export function App(): ReactNode {
 		[call, toggleCall, abortTurn],
 	);
 	const openCc = useCallback(() => setCcOpen(true), []);
-	useLegacyControlCenterLink(route, view => {
-		setCcView(view);
-		setCcOpen(true);
-	});
 	const ccPull = useRef<SheetDragHandlers | null>(null);
 	const [nowExpanded, setNowExpanded] = useState(false);
 	const toggleNow = useCallback(() => setNowExpanded(v => !v), []);
@@ -1047,7 +1052,29 @@ export function App(): ReactNode {
 		/>
 	);
 
-	const hasComposerSlot = Boolean(instanceId) && !isHubRoute && !isSettings;
+	const modelsPanel = isModelsRoute && (
+		<>
+			<div className={wide ? "sh-panel-header sh-panel-header--flat" : "sh-panel-header"}>
+				{hub.view && (
+					<button type="button" className="tb-back" onClick={popModels} aria-label="Back">
+						&#x2190;
+					</button>
+				)}
+				<span className="sh-panel-title">{hub.view ? hub.view.title : "Models"}</span>
+				<button
+					type="button"
+					className="sh-panel-close"
+					onClick={() => route.kind === "session" && navigate({ kind: "session", id: route.id, panel: null })}
+					aria-label="Close models"
+					title="Close (Esc)"
+				>
+					<X size={18} />
+				</button>
+			</div>
+			<div className="sh-panel-body sh-panel-body--fill">{hub.view ? hub.view.content : hub.screen}</div>
+		</>
+	);
+	const hasComposerSlot = Boolean(instanceId) && !isHubRoute && !isSettings && !(wide && isModelsRoute);
 	// Clear glass cannot sit over transcript text, so prompts replace the composer instead of floating.
 	const dockPrompts = uiClear && hasComposerSlot;
 	const planSheet = (
@@ -1144,7 +1171,7 @@ export function App(): ReactNode {
 							)
 				}
 				inspector={
-					isHubRoute ? undefined : route.kind === "session" && route.panel === "todos" ? (
+					isHubRoute || isModelsRoute ? undefined : route.kind === "session" && route.panel === "todos" ? (
 						<TodoPanel
 							phases={snap.sessionState?.todoPhases ?? []}
 							onUpdateTodos={phases => attachRef.current?.store.setTodos(phases) ?? Promise.resolve()}
@@ -1209,6 +1236,8 @@ export function App(): ReactNode {
 						onAttach={handleAttach}
 						onSettings={openSettings}
 					/>
+				) : wide && isModelsRoute ? (
+					<div className="sh-panel-inline">{modelsPanel}</div>
 				) : isHubRoute && route.kind === "session" ? (
 					<AgentHubScreen
 						hub={snap.hub}
@@ -1273,9 +1302,6 @@ export function App(): ReactNode {
 					onOpenPanel={handleOpenPanel}
 					onOpenSettings={openSettings}
 					agentsPanel={wide ? "hub" : "subagents"}
-					view={ccView}
-					onViewChange={setCcView}
-					models={hub}
 				/>
 			)}
 
@@ -1379,6 +1405,7 @@ export function App(): ReactNode {
 					/>
 				</div>
 			)}
+			{!wide && isModelsRoute && <div className="sh-panel-overlay">{modelsPanel}</div>}
 
 			{dockPrompts ? null : (
 				<>

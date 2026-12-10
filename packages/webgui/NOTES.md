@@ -114,10 +114,9 @@ build` first, and do not run `bun test` at the same time (it rebuilds dist).
   button. Touch targets 44px; body text 15px; textarea 16px (iOS zoom).
   `@media (pointer: fine)` gates hover states and the connection label.
 - Routes: `#/` sessions, `#/s/<id>`, `#/s/<id>/info`,
-  `#/s/<id>/todos`, `#/s/<id>/usage`, `#/s/<id>/hub[/<agent>]`,
-  `#/s/<id>/subagents`, `#/s/<id>/agent/<agent>`; legacy `agents` maps to the hub
-  (`src/lib/route.ts`). Old `#/s/<id>/models` links open the control
-  center pull-down at its Models view and rewrite the hash to `#/s/<id>`.
+  `#/s/<id>/todos`, `#/s/<id>/usage`, `#/s/<id>/models`,
+  `#/s/<id>/hub[/<agent>]`, `#/s/<id>/subagents`, `#/s/<id>/agent/<agent>`;
+  legacy `agents` maps to the hub (`src/lib/route.ts`).
   Overlay visibility derives from the route; browser back works.
 - Keys: Esc while a turn runs stops it (in the composer, or on the page
   body when no `role=dialog` is open); otherwise Esc keeps its previous
@@ -364,19 +363,20 @@ build` first, and do not run `bun test` at the same time (it rebuilds dist).
 - Dev-mode routing covered by integration test in `test/endpoints.test.ts`.
 - Hot-reload dev mode implemented cleanly via Bun HTML routing and `--no-clear-screen`.
 - `/model <id>` over RPC changes the model but the TUI opens an
-  interactive picker. The webgui equivalent is the control center's Models
-  view (Model tile; old `#/s/<id>/models` links open it) and the
+  interactive picker. The webgui equivalent is the Models panel
+  (`#/s/<id>/models`, opened from the control center's Model tile) and the
   status-strip model chip.
 - Models hub (`components/models/`): `useModelsHub` owns picker and login
   state and every RPC call, and exposes the sections (`screen`) plus the
   view stacked above them (`view`: picker or login) with `back`/`reset`.
-  `ControlCenter` renders them as nested views in the pull-down (home >
-  Models > picker (`ModelPicker.tsx`) | login (`LoginFlow.tsx`)); no
-  floating sheets. The back arrow and Esc pop one level; a handle tap or
-  drag closes the whole sheet and resets to home. The sheet spans the top
-  bar's left/width (transcript column); nested views reach the
-  composer's top edge. The scrim is untinted but still catches outside
-  taps. Picker search autofocuses only on fine pointers.
+  `App.tsx` renders them in a full main-area `sh-panel-overlay` on every
+  width (Models > picker (`ModelPicker.tsx`) | login (`LoginFlow.tsx`)); no
+  floating sheets. The back arrow pops picker/login to Models, then Models
+  to the transcript; the hub resets picker/login when the route changes.
+  The Model tile closes the control center like the other panel tiles.
+  Picker search autofocuses only on fine pointers.
+  The control center sheet spans the top bar's left/width (transcript
+  column); its scrim is untinted but still catches outside taps.
   `ModelsScreen` is presentational with sections Active / Roles / Agents /
   Providers; props contracts in `contract.ts`. Keyboard shortcuts Ctrl+P /
   Shift+Ctrl+P cycle active model; auto thinking mode supported in picker.

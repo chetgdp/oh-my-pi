@@ -35,15 +35,10 @@ describe("parseRoute", () => {
 		});
 	});
 
-	test("legacy models link opens the control center's Models view on the session route", () => {
+	test("session with models panel round-trips", () => {
 		const route = parseRoute("#/s/abc-123/models");
-		expect(route).toEqual({
-			kind: "session",
-			id: "abc-123",
-			panel: null,
-			controlCenter: "models",
-		});
-		expect(routeHash(route)).toBe("#/s/abc-123");
+		expect(route).toEqual({ kind: "session", id: "abc-123", panel: "models" });
+		expect(routeHash(route)).toBe("#/s/abc-123/models");
 	});
 	test("session with usage panel", () => {
 		expect(parseRoute("#/s/abc-123/usage")).toEqual({
