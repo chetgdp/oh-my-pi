@@ -63,23 +63,6 @@ export function LiveSessionRow(props: {
 	return (
 		<div className={`ses-row ses-row--live${current ? " ses-row--current" : ""}`}>
 			<button type="button" className="ses-row-main" onClick={() => onAttach(entry.instanceId)}>
-				<span className="ses-live-status">
-					<span className="ses-busy-dot" title="running" />
-					{entry.origin === "host" ? (
-						<span className="ses-badge ses-badge--host">host</span>
-					) : (
-						<span className="ses-badge ses-badge--tui">tui</span>
-					)}
-					{entry.omem && <span className="ses-badge ses-badge--omem">omem</span>}
-					{entry.model ? (
-						<>
-							<span className="ses-live-sep" aria-hidden="true">
-								·
-							</span>
-							<span className="ses-live-model">{entry.model}</span>
-						</>
-					) : null}
-				</span>
 				<span className="ses-row-name">{name}</span>
 				{entry.recap ? (
 					<span className="ses-recap">
@@ -87,6 +70,22 @@ export function LiveSessionRow(props: {
 						<span className="ses-recap-age">recap {relativeTime(entry.recap.createdAt)}</span>
 					</span>
 				) : null}
+				<span className="ses-live-status">
+					{entry.model ? (
+						<>
+							<span className="ses-live-model">{entry.model}</span>
+							<span className="ses-live-sep" aria-hidden="true">
+								·
+							</span>
+						</>
+					) : null}
+					{entry.origin === "host" ? (
+						<span className="ses-badge ses-badge--host">host</span>
+					) : (
+						<span className="ses-badge ses-badge--tui">tui</span>
+					)}
+					{entry.omem && <span className="ses-badge ses-badge--omem">omem</span>}
+				</span>
 				<span className="ses-row-meta">
 					<span className="ses-row-cwd">{shortCwd(entry.cwd)}</span>
 					{entry.assistantCount != null

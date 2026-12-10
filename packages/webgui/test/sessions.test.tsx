@@ -115,18 +115,6 @@ describe("LiveSessionRow", () => {
 		expect(html).not.toContain("confirm(");
 	});
 
-	it("shows busy indicator", () => {
-		const html = renderToStaticMarkup(
-			createElement(LiveSessionRow, {
-				entry: LIVE_ENTRY,
-				current: false,
-				onAttach: noop,
-				onShutdown: noop,
-			}),
-		);
-		expect(html).toContain("ses-busy-dot");
-	});
-
 	it("shows shortened cwd", () => {
 		const html = renderToStaticMarkup(
 			createElement(LiveSessionRow, {

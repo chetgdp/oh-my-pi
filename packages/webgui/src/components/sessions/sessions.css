@@ -142,6 +142,15 @@
 	color: var(--ok);
 }
 
+.ses-server-head {
+	font-family: var(--font-mono);
+	font-size: calc(13px * var(--font-scale));
+}
+
+.ses-server-section + .ses-server-section {
+	margin-top: 24px;
+}
+
 /* Desktop sidebar hides the recap; the full page keeps it. */
 .ses-sidebar .ses-recap {
 	display: none;
@@ -150,10 +159,6 @@
 /* Neutral cards everywhere; green is kept for the current session's dot. */
 .ses-section-label--live {
 	color: var(--fg-faint);
-}
-
-.ses-row--live .ses-busy-dot {
-	background: var(--fg-muted);
 }
 
 .ses-row.ses-row--live {
@@ -455,27 +460,21 @@ nav.ses-rail {
 	border-radius: var(--radius);
 }
 
-/* Status line: dot, kind badges, model. Right room clears the unread badge. */
+/* Model, then kind badges. */
 .ses-live-status {
 	display: flex;
 	align-items: center;
 	gap: 6px;
 	min-width: 0;
 	min-height: 18px;
-	padding-right: 34px;
 	overflow: hidden;
 	white-space: nowrap;
 	font-size: calc(12px * var(--font-scale));
 	color: var(--fg-muted);
 }
 
-.ses-live-status .ses-busy-dot {
-	width: 7px;
-	height: 7px;
-	margin-right: 2px;
-}
-
 .ses-live-status .ses-badge {
+	font-family: var(--font-mono);
 	flex: none;
 	margin-left: 0;
 	padding: 2px 7px;
@@ -503,15 +502,17 @@ nav.ses-rail {
 	min-width: 0;
 	overflow: hidden;
 	text-overflow: ellipsis;
-	font-weight: 700;
+	font-family: var(--font-mono);
+	font-size: calc(12.5px * var(--font-scale));
 	color: var(--fg);
 }
 
+/* One line; right room clears the unread badge. */
 .ses-row--live .ses-row-name {
-	display: -webkit-box;
-	-webkit-box-orient: vertical;
-	-webkit-line-clamp: 2;
-	font-weight: 600;
+	padding-right: 34px;
+	white-space: nowrap;
+	font-size: calc(17px * var(--font-scale));
+	font-weight: 700;
 }
 
 /* Meta line: one line; right room clears the stop button. */
@@ -520,6 +521,8 @@ nav.ses-rail {
 	padding-right: 28px;
 	white-space: nowrap;
 	text-overflow: ellipsis;
+	font-family: var(--font-mono);
+	font-size: calc(11.5px * var(--font-scale));
 }
 
 .ses-row--live .ses-menu-btn {
@@ -594,6 +597,11 @@ nav.ses-rail {
 	.ses-page .ses-live-grid .ses-row {
 		margin-bottom: 12px;
 		break-inside: avoid;
+	}
+
+	/* The last card's 12px bottom margin already sits above the next section here. */
+	.ses-page .ses-server-section + .ses-server-section {
+		margin-top: 12px;
 	}
 
 	/* Past project cards follow the live cards' column flow so wide pages do not stretch one row across. */

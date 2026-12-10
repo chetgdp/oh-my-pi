@@ -44,7 +44,7 @@
 
 	/* radii */
 	--radius-sm: 3px;
-	--radius: 6px;
+	--radius: 8px;
 	--radius-lg: 8px;
 
 	/* non-pinned helpers (kept here so no raw colors leak outside this file) */

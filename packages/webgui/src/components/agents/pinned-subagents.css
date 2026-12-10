@@ -143,7 +143,7 @@ nav.pa-rail {
 	min-width: 0;
 	overflow: hidden;
 	border: 1px solid var(--border);
-	border-radius: var(--radius-sm);
+	border-radius: var(--radius);
 	background: none;
 	color: var(--fg);
 	padding: 6px 8px;
