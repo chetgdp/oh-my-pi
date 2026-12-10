@@ -259,7 +259,7 @@
 	border: none;
 	background: none;
 	padding: 0 6px;
-	border-radius: var(--radius-lg);
+	border-radius: var(--radius);
 	color: inherit;
 	font: inherit;
 	cursor: pointer;
@@ -393,7 +393,7 @@
 	place-items: center;
 	border: none;
 	background: none;
-	border-radius: var(--radius-lg);
+	border-radius: var(--radius);
 	color: var(--fg-muted);
 	cursor: pointer;
 }
@@ -422,7 +422,7 @@
 	place-items: center;
 	background: var(--bg-raised);
 	border-bottom: 1px solid var(--border);
-	border-radius: 0 0 10px 10px;
+	border-radius: 0 0 var(--radius) var(--radius);
 	cursor: pointer;
 	/* A press here bubbles to the bar's pull handlers. */
 	touch-action: none;
@@ -479,7 +479,7 @@ html:has(.cc) .tb-grabber {
 	overflow: hidden;
 	background: var(--bg-raised);
 	border-bottom: 1px solid var(--border);
-	border-radius: 0 0 10px 10px;
+	border-radius: 0 0 var(--radius) var(--radius);
 }
 
 .cc-scrim {
@@ -561,7 +561,7 @@ html:has(.cc) .tb-grabber {
 	color: var(--fg);
 	background: var(--bg-raised);
 	border: 1px solid var(--border);
-	border-radius: 16px;
+	border-radius: var(--radius);
 }
 
 button.cc-tile {
@@ -694,7 +694,7 @@ button.cc-tile {
 	color: var(--fg);
 	background: none;
 	border: 1px solid var(--border-strong);
-	border-radius: 10px;
+	border-radius: var(--radius-sm);
 	cursor: pointer;
 }
 
@@ -714,7 +714,7 @@ button.cc-tile {
 	display: flex;
 	margin-top: 4px;
 	padding: 2px;
-	border-radius: 12px;
+	border-radius: var(--radius);
 	background: var(--bg-inset);
 }
 
@@ -722,7 +722,7 @@ button.cc-tile {
 	flex: 1;
 	height: 34px;
 	border: none;
-	border-radius: 10px;
+	border-radius: var(--radius-sm);
 	background: none;
 	font: inherit;
 	font-size: calc(13px * var(--font-scale));
@@ -1077,7 +1077,7 @@ button.cc-tile {
 	flex: none;
 	height: 32px;
 	padding: 0 12px;
-	border-radius: 16px;
+	border-radius: var(--radius-sm);
 	border: 1px solid currentColor;
 	color: inherit;
 	background: transparent;
@@ -1208,7 +1208,7 @@ button.cc-tile {
 	gap: 3px;
 	height: 24px;
 	padding: 0 8px;
-	border-radius: 12px;
+	border-radius: var(--radius-sm);
 	background: var(--accent-muted);
 	color: var(--accent);
 	font-weight: 700;

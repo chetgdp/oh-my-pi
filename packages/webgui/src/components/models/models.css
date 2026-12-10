@@ -29,10 +29,10 @@
 	display: flex;
 	align-items: center;
 	gap: 6px;
-	width: 100%;
+	/* Negative margins cancel the screen's 12px side padding so the sticky band covers rows scrolling under it edge to edge. */
 	min-height: 44px;
-	margin: 0;
-	padding: 8px 4px 0;
+	margin: 0 -12px;
+	padding: 8px 16px 0;
 	border: none;
 	background: var(--bg-raised);
 	font-family: inherit;
@@ -43,7 +43,7 @@
 .md-section-header:focus-visible {
 	outline: 2px solid var(--accent);
 	outline-offset: -2px;
-	border-radius: 8px;
+	border-radius: var(--radius);
 }
 
 .md-section-chevron {
@@ -162,7 +162,7 @@
 	align-items: center;
 	min-height: 44px;
 	padding: 2px;
-	border-radius: 12px;
+	border-radius: var(--radius);
 	background: var(--bg-inset);
 }
 
@@ -188,7 +188,7 @@
 	height: 40px;
 	padding: 0;
 	border: none;
-	border-radius: 10px;
+	border-radius: var(--radius);
 	background: none;
 	color: var(--fg-muted);
 	cursor: pointer;
@@ -210,7 +210,7 @@
 	justify-content: center;
 	height: 34px;
 	padding: 0 10px;
-	border-radius: 10px;
+	border-radius: var(--radius);
 	font-size: calc(13px * var(--font-scale));
 	color: var(--fg-muted);
 	white-space: nowrap;
@@ -230,7 +230,7 @@
 	min-height: 44px;
 	padding: 0 12px;
 	border: 1px solid var(--border-strong);
-	border-radius: 10px;
+	border-radius: var(--radius);
 	background: none;
 	font: inherit;
 	font-size: calc(13px * var(--font-scale));
@@ -258,7 +258,7 @@
 	align-items: center;
 	padding: 1px 6px;
 	border: none;
-	border-radius: 6px;
+	border-radius: var(--radius-sm);
 	font: inherit;
 	font-size: calc(11px * var(--font-scale));
 	font-weight: 600;

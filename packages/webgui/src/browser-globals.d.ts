@@ -24,6 +24,7 @@ declare global {
 		readonly offsetHeight: number;
 		setPointerCapture(pointerId: number): void;
 		releasePointerCapture(pointerId: number): void;
+		hasPointerCapture(pointerId: number): boolean;
 
 		/** @see collab-web tool-render/element.tsx */
 		getAttribute(name: string): string | null;

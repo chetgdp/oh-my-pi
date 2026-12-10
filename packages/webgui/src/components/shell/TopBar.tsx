@@ -216,7 +216,7 @@ export function TopBar({
 			}
 			onPointerCancel={pull && (() => pull.current?.onPointerCancel())}
 			onLostPointerCapture={pull && (e => pull.current?.onLostPointerCapture(e))}
-			onPointerLeave={pull && (() => pull.current?.onPointerLeave())}
+			onPointerLeave={pull && (e => pull.current?.onPointerLeave(e))}
 		>
 			{onBack && (
 				<button type="button" className="tb-back" onClick={onBack} aria-label={backLabel}>

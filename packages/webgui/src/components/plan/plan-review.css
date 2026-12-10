@@ -35,7 +35,7 @@
 		width: 90%;
 		max-width: 680px;
 		max-height: 80vh;
-		border-radius: var(--radius, 12px);
+		border-radius: var(--radius);
 		border: 1px solid var(--border);
 		box-shadow: 0 10px 40px color-mix(in oklch, black 50%, transparent);
 	}
@@ -85,7 +85,7 @@
 	border: none;
 	background: none;
 	color: var(--fg-muted);
-	border-radius: var(--radius-sm, 6px);
+	border-radius: var(--radius-sm);
 	cursor: pointer;
 	flex-shrink: 0;
 }
@@ -129,7 +129,7 @@
 	font-size: calc(16px * var(--font-scale));
 	font-family: inherit;
 	padding: 8px 12px;
-	border-radius: var(--radius-sm, 6px);
+	border-radius: var(--radius-sm);
 	border: 1px solid var(--border);
 	background: var(--bg-raised);
 	color: var(--fg);
@@ -170,7 +170,7 @@ html[data-standalone="true"]:not([data-keyboard="true"]) .plan-review-footer {
 	justify-content: center;
 	min-height: var(--touch-target, 44px);
 	padding: 10px 16px;
-	border-radius: var(--radius-sm, 6px);
+	border-radius: var(--radius-sm);
 	font-size: calc(14px * var(--font-scale));
 	font-weight: 500;
 	font-family: inherit;

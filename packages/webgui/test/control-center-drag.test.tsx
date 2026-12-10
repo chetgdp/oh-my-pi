@@ -154,10 +154,12 @@ function mountWith(opts: {
 	Object.defineProperty(win.HTMLElement.prototype, "offsetHeight", { configurable: true, get: () => HEIGHT });
 	const sheet = (): HTMLElement | null => container.querySelector(".cc") as unknown as HTMLElement | null;
 	const target = (sel: string) => container.querySelector(sel)!;
-	const fireOn = (sel: string, type: string, clientY: number, at: number, pointerType = "touch"): void => {
+	const fireOn = (sel: string, type: string, clientY: number, at: number, pointerType = "touch", init = {}): void => {
 		clock = at;
 		act(() => {
-			target(sel).dispatchEvent(new win.PointerEvent(type, { bubbles: true, pointerId: 1, pointerType, clientY }));
+			target(sel).dispatchEvent(
+				new win.PointerEvent(type, { bubbles: true, pointerId: 1, pointerType, clientY, ...init }),
+			);
 			flushFrames();
 		});
 	};
@@ -171,7 +173,8 @@ function mountWith(opts: {
 		pullFire: (type: string, clientY: number, at: number, pointerType?: string) =>
 			fireOn(".tb-title-btn", type, clientY, at, pointerType),
 		pullClick: () => clickOn(".tb-title-btn"),
-		lipFire: (type: string, clientY: number, at: number) => fireOn(".tb-grabber", type, clientY, at),
+		lipFire: (type: string, clientY: number, at: number, pointerType?: string, init?: object) =>
+			fireOn(".tb-grabber", type, clientY, at, pointerType, init),
 		cleanup() {
 			act(() => root.unmount());
 			container.remove();
@@ -333,5 +336,34 @@ describe("TopBar pull-to-open", () => {
 		await settleAnimations();
 		expect(calls).toEqual({ open: 0, toggle: 1 });
 		m.cleanup();
+	});
+
+	test("mouse press on the lip opens even when the browser reports the pointer leaving as the sheet mounts", async () => {
+		// Firefox fires pointerleave on the bar, without movement, once the mounted sheet covers the lip.
+		const proto = win.HTMLElement.prototype as unknown as {
+			setPointerCapture?: (id: number) => void;
+			hasPointerCapture?: (id: number) => boolean;
+		};
+		const prevSet = proto.setPointerCapture;
+		const prevHas = proto.hasPointerCapture;
+		const holders = new Set<unknown>();
+		proto.setPointerCapture = function (this: unknown) {
+			holders.add(this);
+		};
+		proto.hasPointerCapture = function (this: unknown) {
+			return holders.has(this);
+		};
+		try {
+			const { m, calls } = closed();
+			m.lipFire("pointerdown", 55, 0, "mouse");
+			m.lipFire("pointerout", 55, 10, "mouse", { relatedTarget: win.document.body });
+			m.lipFire("pointerup", 55, 80, "mouse");
+			await settleAnimations();
+			expect(calls).toEqual({ open: 0, toggle: 1 });
+			m.cleanup();
+		} finally {
+			proto.setPointerCapture = prevSet;
+			proto.hasPointerCapture = prevHas;
+		}
 	});
 });

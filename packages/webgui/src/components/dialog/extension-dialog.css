@@ -28,7 +28,7 @@
 	min-height: var(--touch-target, 44px);
 	padding: 10px 12px;
 	border: 1px solid var(--border);
-	border-radius: var(--radius-sm, 6px);
+	border-radius: var(--radius-sm);
 	background: var(--bg);
 	color: var(--fg);
 	font-family: inherit;
@@ -94,7 +94,7 @@
 	margin-left: auto;
 	padding: 1px 6px;
 	border: 1px solid var(--accent);
-	border-radius: var(--radius-sm, 6px);
+	border-radius: var(--radius-sm);
 	color: var(--accent);
 	font-size: calc(11px * var(--font-scale));
 }
@@ -102,7 +102,7 @@
 .xdlg-ask-preview {
 	padding: 8px 10px;
 	border: 1px solid var(--border);
-	border-radius: var(--radius-sm, 6px);
+	border-radius: var(--radius-sm);
 	background: var(--bg-overlay);
 	color: var(--fg);
 	font-size: calc(13px * var(--font-scale));
@@ -176,7 +176,7 @@
 	margin: 0;
 	padding: 10px 12px;
 	border: 1px solid var(--border);
-	border-radius: var(--radius-sm, 6px);
+	border-radius: var(--radius-sm);
 }
 
 .xdlg-form-section.is-loose {

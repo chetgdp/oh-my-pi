@@ -115,7 +115,7 @@ export interface SheetDragHandlers {
 	onPointerCancel: () => void;
 	onLostPointerCapture: (e: ReactPointerEvent<HTMLElement>) => void;
 	/** Leaving before the drag captured the pointer: its pointerup would never arrive here. */
-	onPointerLeave: () => void;
+	onPointerLeave: (e: ReactPointerEvent<HTMLElement>) => void;
 	/** Returns true (and resets) when the click following a drag must be swallowed. */
 	consumeDragClick: () => boolean;
 	/** Button/Esc/tap open or close: plays a full-travel release on the same paint path as a swipe. */
@@ -340,7 +340,10 @@ export function useSheetDrag(opts: SheetDragOptions): SheetDragHandlers {
 			swallowClick.current = tracker.current.dragged;
 			revert();
 		},
-		onPointerLeave: () => {
+		onPointerLeave: e => {
+			// A captured pointer still delivers its pointerup here. Firefox fires pointerleave without movement
+			// when the lip press mounts the sheet over the lip, which would otherwise end the gesture.
+			if (e.currentTarget.hasPointerCapture?.(e.pointerId)) return;
 			if (tracker.current.dragged || !endPointer()) return;
 			revert();
 		},
