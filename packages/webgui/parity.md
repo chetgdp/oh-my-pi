@@ -99,7 +99,7 @@ package name. Line numbers are from the 2026-10-06 audit.
 | Thinking display + toggle | Done | `ThinkingRow.tsx:14-22`, `Transcript.tsx:97-98` | ready |
 | Tool output expand toggle | Done | `StatusStrip.tsx:138-141,215-218`, `ToolCard.tsx:37` | ready |
 | Diff rendering | Done | `tool-views/tools/edit.tsx:182`, `parts.tsx:244-290` | ready |
-| Inline images | Done | `Transcript.tsx:84-96`, `UserRow.tsx:14-20`, `parts.tsx:199-217` | ready |
+| Inline images | Done | `Transcript.tsx:84-96`, `UserRow.tsx:14-20`, `parts.tsx:199-217`; local paths in replies via `/api/file`, tap opens zoom viewer (`Markdown.tsx:483`) | ready |
 | Specialized tool views (29) | Done | `tool-views/tools/`, `registry.ts:37-83` | ready |
 | Jump to bottom + unread badge | Done | `Transcript.tsx:343-347,391-395` | — |
 | Bottom-anchored scroll + history paging | Done | `Transcript.tsx` `TranscriptView`, `session-store.ts:1068-1070`, v3 `history` | ready |
@@ -328,7 +328,7 @@ Partial usually means reachable only by typing a slash command.
 | 56 | Sharing & Audio | Join collab (`/join`, `/leave`) | Missing | gap |
 | 57 | Layout & Touch | Idle recap | Partial | — |
 | 58 | Prompting | `@model` mentions | Missing | ? |
-| 59 | Prompting | Large-paste staging as attachment | Missing | ? |
+| 59 | Prompting | Large-paste staging as attachment | Done (paste chips, `Composer.tsx:625`) | — |
 | 60 | Prompting | Raw paste / copy prompt | Missing | ? |
 | 61 | Models | Session `/prewalk [restart]` | Missing | ? |
 | 62 | Transcript | `/copy` picker | Missing | ? |

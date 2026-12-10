@@ -1570,6 +1570,29 @@ TUI focus-agent parity: a subagent's session renders in the main transcript view
 - Busy sessions: a prompt steers by default, `/f` queues a follow-up; `?` stays attached until `session_settled`; Ctrl-C detaches only, and the next `?` replays the output the pane missed.
 - Status and next steps: `packages/shell/README.md` (## Status).
 
+## 2026-11-06: Per-server newspaper session columns (Clear)
+- Clear sessions page: one block per server, side by side in server-list order. Inside a block, 300 px session cards fill a column to the bottom of the screen, then continue in the next column (vertical writing mode on the wrapping flex list, `.ses-server-columns`). Phones keep one stack.
+- No page title; Settings sits in the header button group with Servers, Resume and New (`onSettings` prop on `SessionsScreen.tsx`).
+
+## 2026-11-09: Direct3D splash compile stall, continuous dolly
+- Windows: the main splash shader took ~30 to 40 s through ANGLE's Direct3D 11 backend (FXC); Firefox froze the tab. `GateScene.load()` (`src/splash/scene.ts`) now rejects when `KHR_parallel_shader_compile` is missing and the renderer string contains "Direct3D"; those browsers get the svg splash and no background.
+- Compile bench: `src/splash/compile-bench.ts`, loaded from `main.tsx`, times every splash program and main-shader variants.
+- The splash dolly is one camera move from the start frame to 6 m past the gate (`BEYOND`), 400 ms; the portal flash and veil are removed. The app fades in as the camera crosses the gate (`appBackground.prepare(canvas)`, `splash-arrive`). The app background uses the same frame: open water, gate behind the camera.
+- Splash z-indices are 10000 to 10002; the old values were rounded by the CSS minifier so `#root` never painted above the canvas.
+- Details: `cheisms/gate-splash-screen.md` ("Windows / Direct3D 11 compile", "Continuous dolly").
+
+## 2026-11-09: Flat/Clear interface setting, hidden-tab GL release, glass pass
+- Settings has an "Interface" section: Flat (default, the original UI: `index.html` spinner, no splash, no scene) or Clear (gate splash, scene background, clear styles). Stored in `localStorage` `webgui.ui`, synced across tabs, applied without reload (`src/lib/ui-setting.ts`; `world-light.ts` `stopClear()`). The `?ui=clear` URL flag is gone. World and Background show only under Clear.
+- Live background in a hidden tab: the current frame becomes the still image and the GL context is released (`#liveToStill`); on return a fresh live scene loads behind the still (`#wakeLive`).
+- Clear glass pass: `--clear-glass-*` tokens in `src/styles/clear.css`, no `backdrop-filter`, no text or surface shadows. The sessions top bar and the sidebar title are removed.
+- Tests: `test/clear-toggle.test.ts`, Interface cases in `test/settings-screen.test.tsx`.
+
+## 2026-11-10: Appearance setting, docked prompts in Clear, message actions
+- Settings "Appearance" (Flat only): System / Light / Dark, `localStorage` `webgui.theme` (`src/lib/theme-setting.ts`). An inline script in `index.html` sets `data-theme` before first paint.
+- Clear: Ask, approvals, extension dialogs, plan review and /btw dock in the composer slot (`PromptDock.tsx`, `.is-docked`) instead of covering the transcript; the composer stays mounted and hidden so its draft survives. The control center pushes the transcript down; rename and confirms render inline. Flat keeps the modal sheets. Transcript panels use the heavier Glass+ tier.
+- Message actions sit inside the message box (`.tr-msg-foot`). User messages lose the speak button; rewind shows only when allowed, as an icon, with "Confirm rewind?" text only while armed.
+- Tests: `test/clear-docked-prompts.test.tsx`, `test/context-actions.test.tsx`, cases in `test/usage-screen.test.tsx` and `test/settings-screen.test.tsx`.
+
 ## 2026-11-11: Form dialogs over RPC
 
 - `ask` HTML forms render whole in a form sheet (`src/components/dialog/FormDialog.tsx`, `method: "form"`, opt-in `set_form_dialog` sent with `set_ask_dialog` on every ready); checkbox ticks, Other text and inline `fieldError` validation submit as one `formData` answer instead of the field-by-field select fallback. Test: `test/extension-dialog.test.tsx` (form).
@@ -1582,6 +1605,13 @@ TUI focus-agent parity: a subagent's session renders in the main transcript view
 - 2026-11-13: `omp host list` prints a table (shortest unique 8+ char id, names cut by display width, `~` paths), `--json` keeps JSON lines. `omp host stop` takes a unique id prefix and opens a picker on a terminal without an id. The live id resolver moved from omp-shell to `resolveLiveSession` in `coding-agent/src/modes/rpc/rpc-session-list.ts`. Tests: `coding-agent/test/rpc-session-list.test.ts`.
 - 2026-11-13: the `omp host stop` picker runs on the alternate screen (`overlay: { fullscreen: true }`, new `overlay` option on pi-tui `selectStandaloneItem`), so the shell lines above it stay; pi-tui standalone pickers otherwise repaint from the top of the screen.
 
+## 2026-11-13: Splash rocks, list scroll follows selection
+- The right splash rock pair moved in front of the gate (`rp()` in `src/splash/glsl/main.frag`, z -20); the app background frame now has no rock.
+- File completion and the New session folder popup scroll the selected row into view on arrow keys (`FileAutocomplete.tsx`, `NewSession.tsx`). Tests: `test/composer-files.test.tsx`, `test/new-session.test.tsx`.
+
+## 2026-11-18: Arrow-key history only at caret 0
+- ArrowUp/ArrowDown recall prompt history only when the caret is collapsed at position 0; otherwise they move the caret through wrapped and multi-line drafts. A recalled entry puts the caret at 0 (`useComposerKeyboard.ts`). Test: `test/composer-files.test.tsx`.
+
 ## 2026-11-18/19: WebGPU gate scene
 
 - Windows: the WebGL main shader took ~30 s to link through ANGLE's Direct3D 11 backend (FXC). Bench `/shader?bench=compile` with `?hlsl=1` source dumps (`/api/shader-dump`, `src/server/shader-dump.ts`; test `test/shader-dump.test.ts`) located it; details in `cheisms/gate-splash-screen.md` ("Windows / Direct3D 11 compile").
@@ -1590,6 +1620,16 @@ TUI focus-agent parity: a subagent's session renders in the main transcript view
 - `/shader?bench=gpu` (`src/splash/gpu-bench.ts`): WebGPU compile timing. `/shader` panel and a Display section at the top of Settings show the scene backend, why WebGPU was skipped, standalone state, viewport vs screen height and top inset.
 - Settings scrolls on the phone: `.st-screen` is its own scroll container (the shell slot clips).
 - iOS status bar strip: the root background takes the scene's top colour (`--bg-strip`, mean of the frame's top 2%, updated with the scene light), so the strip above the page continues the sky instead of showing white. Flat and Off fall back to the theme colour.
+
+## 2026-11-22: Dimmer sun in the app background
+- The sun disc, halo and sun path glare are dimmer in the app background frame (`BGS` .6, `BGK` .35 in `glsl/main.frag` and `wgsl/main.wgsl`), ramped over the first 6 m past the gate so the dolly has no cut.
+
+## 2026-11-30: Hostlink peer bubbles
+- `hostlink:incoming` custom messages render as peer bubbles (`PeerRow.tsx`, `PeerItem` kind `"peer"` in `transcript-model.ts`), named from the `[from <name>]` prefix, which is stripped from the text.
+- `peer_send` tool calls render as outgoing peer bubbles ("to peer", "sending…" while running, the result text as status, error styling on failure) instead of tool cards.
+- Inline code in peer bubbles has its own background for legibility.
+- Coding-agent: hostlink settings come from `hostlink.yml` (`hostlink/config.ts`, `docs/hostlink.md`).
+- Tests: `test/transcript-model.test.ts`.
 
 ## 2026-12-04: Narrow desktop inspector, compact control center, pull lip
 
@@ -1643,6 +1683,15 @@ TUI focus-agent parity: a subagent's session renders in the main transcript view
 - Current card is marked by background only; the black left bar is removed. Clear mode gets the same glass as `cc-tile`.
 - Kind tags on live cards are full pills (uppercase, no border), with the text box trimmed to cap height so the space above and below the letters is equal.
 
+## 2026-12-06: Upstream v19.4.5 rebase fixes
+- `src/lib/html-form-data.ts`: browser-safe copy of coding-agent `tools/html-form/data` (upstream imports `pi-tui` text helpers that pull Bun/Node builtins into the bundle). Form dialogs, todo model, transcript cache and transcript model adapted to upstream; tests updated (`test/extension-dialog.test.tsx`, `test/todo-*.test.ts(x)`; obsolete `test/transcript-cache.test.ts` cases removed).
+
+## 2026-12-07: Paste chips
+- A paste over 10 lines or 1000 chars collapses into a chip in the composer (`collapsesPaste`, `PASTE_MAX_LINES`, `PASTE_MAX_CHARS` in coding-agent `ui/composer/paste-limits.ts`, shared with the TUI). The chip shows the first non-blank line and the size (`pasteSummary`).
+- On send, typed text comes first, then each paste (`composeMessage`); pastes also go as `richText` paste atoms `{ type: "paste", n, content, wrapped: true }` (`composeRichText` in `src/lib/paste-blocks.ts`), so the TUI shows a chip and the model gets the content wrapped in an `ATT` tag.
+- RPC: `prompt`, `steer` and `follow_up` take optional `richText` (`docs/rpc.md`, wire schema, Go/Python/Rust SDKs). Drafts persist pastes (`drafts.ts`).
+- Tests: `test/composer-paste.test.tsx`, `test/drafts.test.ts`, coding-agent `test/rpc-rich-text.test.ts`.
+
 ## 2026-12-08: Password login
 
 - The daemon has a login. One password per daemon, set with `bun --cwd=packages/webgui run passwd` and stored as an argon2id hash in `~/.omp/webgui/auth.json` (mode 0600). No minimum length; empty is rejected. `--revoke-all` logs out every device; setting a new password does too.
@@ -1677,3 +1726,37 @@ TUI focus-agent parity: a subagent's session renders in the main transcript view
 - Removing a queued message with its ✕ puts the text back in the composer instead of leaving it in the transcript as if sent.
 - Long-press menu uses the control center tile look (glass in Clear).
 - Tests: `test/call-interrupt.test.ts`, `test/queued-withdraw.test.tsx`, thinking cases in `test/transcript-model.test.ts`, silent case in coding-agent `test/rpc-queued-message.test.ts`.
+
+## 2026-12-09: Wren yell and spoken text
+- `wren yell` renders as a voice card with replay, like `wren say` (`isSpokenCommand` in `tool-views/voice.ts`). `--instruct`, `--instruct-reset` and `--temp` are parsed as value options.
+- Unquoted shell redirects and their targets (`>`, `2>`, `>>`, `&>`, `<`) are dropped from the spoken text.
+- Tests: `test/voice-call.test.ts`.
+
+## 2026-12-09: Call mode composer, tones, floating call bar
+- Speech always writes into the composer box: at the caret when the box is focused, else at the end. A live partial owns a range of the box; user edits shift or release it. After `CALL_GRACE_MS` the whole box is sent (`src/lib/call-draft.ts`).
+- Hang-up no longer sends the box; only withdrawn queued messages go out (`callDraftHangUp`).
+- Pasted images and paste chips in the box go out with the call's speech message.
+- Tones synthesized with oscillators (`src/lib/call-tones.ts`, `CallTones`): a ring until the speech server is ready, a rising chime on answer, a falling chime on end.
+- The call bar floats over the top of the transcript under the header (portal into `#call-bar-slot` in `App.tsx`). It adds a mute button (mic sends silence so segments still close, `CallSession.setMuted`) and a 20-bar input level waveform (`CallWaveform.tsx`, `onLevel`, ~10 Hz; off under reduced motion).
+- Tests: `test/call-draft.test.ts`, `test/composer-call.test.tsx`, `test/call-session-level.test.ts`.
+
+## 2026-12-09: Config overlays on launch and resume
+- New session shows a "Config" segment (default plus each overlay) when the server has config overlays; Resume shows "Resume with config". A choice the server lacks falls back to default (`ConfigChooser`, `useOverlays` in `NewSession.tsx`).
+- `GET /api/overlays` lists overlay names (`listConfigOverlays`). `/api/launch` and `/api/past/<id>/resume` take an optional `config` name; only listed names pass and become `--config <file>`, otherwise 400. A live host for a resumed session is reused as-is (`src/server/launch.ts`).
+- Tests: `test/launch-overlays.test.ts`, `test/sessions-api.test.ts`.
+
+## 2026-12-09: Models route, control center cleanup, thinking in top bar
+- Models is its own route again (`#/s/<id>/models`): inline main-area panel on desktop, full overlay on phones, with back (picker or login to Models, then to the transcript), close and Esc. The Model tile closes the control center like the other panel tiles. The nested control center views and `useLegacyControlCenterLink` are removed; control center toggle tiles are centered. `test/control-center-views.test.tsx` removed.
+- The control center closes on session or route change.
+- Top bar live line shows the thinking level after a "·", `auto · <level>` in auto mode (`thinkingText` in `src/lib/live-line.ts`). Tests: `test/live-line.test.ts`, `test/shell.test.tsx`.
+
+## 2026-12-09: Rule reminders, radius tokens, live card order
+- A `rules:` marker followed by its rule-violation reminder row merges into one row labelled `rules: <names>`; developer rows get a chevron and align with thinking rows (`transcript-model.ts`, `DeveloperRow.tsx`). Test: `test/transcript-model.test.ts`.
+- Flat stylesheets use the shared `--radius` tokens; `--radius` is 8px (was 6px).
+- Firefox: the pull lip press no longer ends on the `pointerleave` fired when the sheet mounts over the lip (captured pointers are ignored in `use-sheet-drag.ts`). Test: `test/control-center-drag.test.tsx`.
+- Live session cards: title and recap first, then model and HOST/TUI/OMEM badges; facts in mono; busy dot removed.
+
+## 2026-12-09: Local images in agent replies
+- Markdown images and lone `<img>` tags with a host-absolute path load through the daemon and open in a zoom viewer; http(s) and `data:image` URLs render directly; anything else stays text (`Markdown.tsx`, `src/lib/local-file.ts`, `LocalFileContext`, `LocalImageCache`).
+- `GET /api/file?path=` (`src/server/file.ts`, behind the bearer gate): png, jpg, gif, webp, svg up to 20 MB, extension checked against magic bytes, symlinks resolved, confined to tmp dirs and live session cwds, otherwise 403.
+- Tests: `test/file-route.test.ts`, `test/markdown-local-image.test.tsx`.
