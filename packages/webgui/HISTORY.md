@@ -1760,3 +1760,7 @@ TUI focus-agent parity: a subagent's session renders in the main transcript view
 - Markdown images and lone `<img>` tags with a host-absolute path load through the daemon and open in a zoom viewer; http(s) and `data:image` URLs render directly; anything else stays text (`Markdown.tsx`, `src/lib/local-file.ts`, `LocalFileContext`, `LocalImageCache`).
 - `GET /api/file?path=` (`src/server/file.ts`, behind the bearer gate): png, jpg, gif, webp, svg up to 20 MB, extension checked against magic bytes, symlinks resolved, confined to tmp dirs and live session cwds, otherwise 403.
 - Tests: `test/file-route.test.ts`, `test/markdown-local-image.test.tsx`.
+
+## 2026-12-10: Markdown renderer compared with @pierre/words (not adopted)
+- Bun, 970 assistant replies (827 KiB) from local sessions. Full render: `pi-utils` marked 14.9 ms, webgui `renderMarkdown` 19.1 ms, Words 0.3.0 2.1 ms. Streaming in 256-char chunks: ours 46.8 ms, Words 7.4 ms.
+- Words is 6-9x faster, but ours costs about 0.02 ms per reply, far below one frame. Words adds about 86 KB gzipped, uses its own markup, and duplicates the parser the TUI shares. iOS Safari and DOM cost were not measured.
